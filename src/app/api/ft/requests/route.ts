@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
 import { applyCrossBlock, computeOwnState } from '@/lib/ft'
 import { mailBody, notifyAdmins, sendMail } from '@/lib/notify'
+import { SESSION_SLUG, sessionLines, sessionOn } from '@/lib/sessions'
 
 const schema = z.object({
   activitySlug: z.string().min(1).max(30),
@@ -66,6 +67,23 @@ export async function POST(req: NextRequest) {
   const activity = (activities ?? []).find((a) => a.slug === activitySlug)
   if (!activity) return NextResponse.json({ error: '利用区分が見つかりません' }, { status: 404 })
 
+  // 訓練会は当社が登録した開催日だけ受け付ける。開催日は貸切の予約を受け付けない
+  const session = await sessionOn(date)
+  if (activity.slug === SESSION_SLUG && !session) {
+    return NextResponse.json({ error: 'この日は訓練会の開催日ではありません' }, { status: 400 })
+  }
+  if (activity.slug === 'charter' && session) {
+    return NextResponse.json(
+      { error: 'この日は訓練会の開催日のため、貸切のご予約はできません' },
+      { status: 400 }
+    )
+  }
+  // 訓練会の最低催行人数・定員は、開催日ごとの設定を使う
+  const minParticipants: number =
+    activity.slug === SESSION_SLUG && session ? session.minParticipants : activity.min_participants
+  const maxParticipants: number | null =
+    activity.slug === SESSION_SLUG && session ? session.maxParticipants : activity.max_participants
+
   // 全区分の同日の状態を計算し、この区分が予約可能か検証する
   const [{ data: requests }, { data: dates }] = await Promise.all([
     supabaseAdmin
@@ -102,7 +120,7 @@ export async function POST(req: NextRequest) {
   if (state === 'rejected') {
     return NextResponse.json({ error: 'この日は受付を停止しています' }, { status: 400 })
   }
-  // 貸切業務は1日1社: 確定済みの日への相乗り予約は不可（講座・飛行会は相乗り可）
+  // 貸切業務は1日1社: 確定済みの日への相乗り予約は不可（講座・訓練会は相乗り可）
   if (activity.slug === 'charter' && state === 'confirmed') {
     return NextResponse.json(
       { error: 'この日はすでに貸切のご予約で確定済みのため、予約できません' },
@@ -112,9 +130,9 @@ export async function POST(req: NextRequest) {
 
   const current = countOf(activity.id)
   const unit = activity.slug === 'charter' ? '社' : '名'
-  if (activity.max_participants && current + partySize > activity.max_participants) {
+  if (maxParticipants && current + partySize > maxParticipants) {
     return NextResponse.json(
-      { error: `この日の残り枠は ${activity.max_participants - current} ${unit}です` },
+      { error: `この日の残り枠は ${Math.max(0, maxParticipants - current)} ${unit}です` },
       { status: 400 }
     )
   }
@@ -195,6 +213,7 @@ export async function POST(req: NextRequest) {
         '',
         `日付: ${date}`,
         `利用区分: ${activity.name}`,
+        ...(activity.slug === SESSION_SLUG && session ? sessionLines(session) : []),
         `人数: ${unitLabel}`,
         '',
         '現時点では仮予約です。管理者の承認により予約が確定した際は、あらためてご連絡します。',
@@ -208,9 +227,10 @@ export async function POST(req: NextRequest) {
       '',
       `日付: ${date}`,
       `利用区分: ${activity.name}`,
+      ...(activity.slug === SESSION_SLUG && session ? sessionLines(session) : []),
       `申込者: ${user?.name ?? '不明'}（${user?.email ?? '-'} / ${user?.phone ?? '-'}）`,
       `人数: ${unitLabel}`,
-      `この日の合計: ${current + partySize}${unit}（確定の目安: ${activity.min_participants}${unit}〜）`,
+      `この日の合計: ${current + partySize}${unit}（確定の目安: ${minParticipants}${unit}〜）`,
       '',
       `管理画面: ${SITE_URL}/booking/dashboard`,
     ])
@@ -220,5 +240,8 @@ export async function POST(req: NextRequest) {
     computeOwnState(current + partySize, activity.min_participants, operatorOf(activity.id)),
     anyOtherConfirmed
   )
-  return NextResponse.json({ date, count: current + partySize, state: newState }, { status: 201 })
+  return NextResponse.json(
+    { date, count: current + partySize, state: newState, minParticipants },
+    { status: 201 }
+  )
 }

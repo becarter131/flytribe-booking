@@ -19,9 +19,21 @@ interface ActivityInfo {
   maxParticipants: number | null
 }
 
+// 訓練会の開催日（当社が登録した日だけ参加申込できる）
+interface SessionInfo {
+  date: string
+  theme: string
+  startTime: string | null
+  endTime: string | null
+  description: string | null
+  minParticipants: number
+  maxParticipants: number
+}
+
 interface MyRequest {
   id: string
   date: string
+  theme?: string | null
   partySize: number
   status: 'active' | 'cancelled' | 'rejected'
   confirmed: boolean
@@ -53,12 +65,17 @@ export default function ReserveCalendarPage() {
   const router = useRouter()
   // 貸切業務利用は会社単位で数えるため単位を「社」にする
   const unit = slug === 'charter' ? '社' : '名'
+  // 訓練会は、開催日だけ申し込める（それ以外の日は ✕）
+  const isSession = slug === 'meetup'
 
   const now = new Date()
   const [year, setYear] = useState(now.getFullYear())
   const [month, setMonth] = useState(now.getMonth() + 1)
   const [activity, setActivity] = useState<ActivityInfo | null>(null)
   const [days, setDays] = useState<Record<string, Record<string, DayInfo>>>({})
+  const [sessions, setSessions] = useState<Record<string, SessionInfo>>({})
+  // 開催内容のポップアップを開いている日
+  const [popup, setPopup] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [partySize, setPartySize] = useState(1)
   // 人数分のチケットコード（人数変更で入力欄の数が変わる）
@@ -77,6 +94,7 @@ export default function ReserveCalendarPage() {
     const act = (body.activities as ActivityInfo[]).find((a) => a.slug === slug)
     setActivity(act ?? null)
     setDays(body.days ?? {})
+    setSessions(body.sessions ?? {})
   }, [year, month, slug])
 
   const fetchMine = useCallback(async () => {
@@ -163,8 +181,8 @@ export default function ReserveCalendarPage() {
           body.state === 'confirmed'
             ? `🎉 ${selected} の利用が確定しました！`
             : `✅ ${selected} で予約申込を受け付けました（現在 ${body.count} ${unit}）。` +
-                ((activity?.minParticipants ?? 1) > 1
-                  ? `最低催行人数（${activity?.minParticipants}${unit}）に達し、管理者が承認すると確定します`
+                ((body.minParticipants ?? 1) > 1
+                  ? `最低催行人数（${body.minParticipants}${unit}）に達し、管理者が承認すると確定します`
                   : '管理者が承認すると確定します')
         )
         setSelected(null)
@@ -203,6 +221,18 @@ export default function ReserveCalendarPage() {
   const leadingBlanks = first.getDay()
   const today = new Date()
   today.setHours(0, 0, 0, 0)
+  // 選択中・ポップアップ中の開催日
+  const selectedSession = isSession && selected ? sessions[selected] : undefined
+  const popupSession = popup ? sessions[popup] : undefined
+  const popupCount = popup ? (days[popup]?.[slug]?.count ?? 0) : 0
+  const popupFull = popupSession ? popupCount >= popupSession.maxParticipants : false
+  const timeOf = (s: SessionInfo) =>
+    s.startTime || s.endTime ? `${s.startTime ?? ''}〜${s.endTime ?? ''}` : null
+  // 人数の選択肢の上限（訓練会は残り枠まで）
+  const maxParty = selectedSession
+    ? Math.max(1, selectedSession.maxParticipants - (days[selected!]?.[slug]?.count ?? 0))
+    : (activity?.maxParticipants ?? 10)
+
   const cells: (Date | null)[] = [
     ...Array.from({ length: leadingBlanks }, () => null),
     ...Array.from({ length: daysInMonth }, (_, i) => new Date(year, month - 1, i + 1)),
@@ -217,7 +247,13 @@ export default function ReserveCalendarPage() {
         <h1 className="text-2xl font-bold text-gray-800 mt-4 mb-1">
           {activity?.name ?? '読み込み中...'}
         </h1>
-        {activity && (
+        {activity && isSession && (
+          <p className="text-sm text-gray-500 mb-4">
+            当社が日程とテーマを決めて開催します。テーマの付いた日を押すと、内容を確認して参加を申し込めます。
+            お申し込み後、管理者の承認をもって参加確定となります。
+          </p>
+        )}
+        {activity && !isSession && (
           <p className="text-sm text-gray-500 mb-4">
             {activity.minParticipants > 1
               ? `予約申込後、最低催行人数に達し、管理者の承認をもって予約確定となります（最低催行人数 ${activity.minParticipants}${unit}${activity.maxParticipants ? `・定員 ${activity.maxParticipants}${unit}` : ''}）`
@@ -226,7 +262,31 @@ export default function ReserveCalendarPage() {
         )}
 
         {/* 凡例 */}
-        <div className="flex flex-wrap gap-3 text-xs text-gray-600 mb-3">
+        {isSession && (
+          <div className="flex flex-wrap gap-3 text-xs text-gray-600 mb-3">
+            <span className="flex items-center gap-1">
+              <span className="w-3 h-3 rounded bg-sky-100 border border-sky-300 inline-block" />
+              開催日（申込受付中）
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-3 h-3 rounded bg-yellow-200 inline-block" />
+              申込あり
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-3 h-3 rounded bg-green-300 inline-block" />
+              開催決定
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-3 h-3 rounded bg-red-200 inline-block" />
+              受付停止
+            </span>
+            <span className="flex items-center gap-1">
+              <span className="w-3 h-3 rounded bg-gray-100 border border-gray-200 inline-block" />
+              ✕ 開催なし
+            </span>
+          </div>
+        )}
+        <div className={`flex flex-wrap gap-3 text-xs text-gray-600 mb-3 ${isSession ? 'hidden' : ''}`}>
           <span className="flex items-center gap-1">
             <span className="w-3 h-3 rounded bg-white border border-gray-300 inline-block" />
             空き
@@ -290,6 +350,53 @@ export default function ReserveCalendarPage() {
               const isPast = d < today
               const clickable =
                 !isPast && displayState !== 'rejected' && displayState !== 'occupied'
+              // 訓練会: 開催日だけ押せる。押すと開催内容のポップアップが開く
+              if (isSession) {
+                const session = sessions[key]
+                const open = !!session && clickable
+                const full = !!session && (info?.count ?? 0) >= session.maxParticipants
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    disabled={!open}
+                    onClick={() => {
+                      setPopup(key)
+                      setMessage(null)
+                      setApiError(null)
+                    }}
+                    className={`aspect-square rounded-lg border text-sm flex flex-col items-center justify-center overflow-hidden px-0.5 transition-colors ${
+                      !session || isPast
+                        ? 'bg-gray-100 text-gray-300 border-gray-100 cursor-not-allowed'
+                        : displayState === 'blank'
+                          ? 'bg-sky-100 hover:bg-sky-200 text-sky-900 border-sky-300'
+                          : STATE_STYLE[displayState] + ' border-gray-200'
+                    } ${selected === key ? 'ring-2 ring-sky-500' : ''}`}
+                  >
+                    <span className="font-medium leading-tight">{d.getDate()}</span>
+                    {session ? (
+                      <>
+                        <span className="text-[9px] leading-tight font-semibold line-clamp-2 break-all">
+                          {session.theme}
+                        </span>
+                        {!isPast && (
+                          <span className="text-[9px] leading-none mt-0.5">
+                            {displayState === 'rejected'
+                              ? '停止'
+                              : displayState === 'occupied'
+                                ? '埋'
+                                : full
+                                  ? '満員'
+                                  : `${info?.count ?? 0}/${session.maxParticipants}`}
+                          </span>
+                        )}
+                      </>
+                    ) : (
+                      !isPast && <span className="text-[10px] leading-none mt-0.5">✕</span>
+                    )}
+                  </button>
+                )
+              }
               return (
                 <button
                   key={key}
@@ -339,7 +446,8 @@ export default function ReserveCalendarPage() {
         {selected && (
           <div className="bg-white rounded-2xl shadow-md p-5 mb-4">
             <h2 className="font-semibold text-gray-800 mb-3">
-              <span className="text-sky-700">{selected}</span> で予約する
+              <span className="text-sky-700">{selected}</span>{' '}
+              {selectedSession ? `「${selectedSession.theme}」に参加を申し込む` : 'で予約する'}
             </h2>
             <div className="mb-3">
               <label className="block text-sm text-gray-600 mb-1">
@@ -363,10 +471,7 @@ export default function ReserveCalendarPage() {
                   }}
                   className="border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-sky-500"
                 >
-                  {Array.from(
-                    { length: activity?.maxParticipants ?? 10 },
-                    (_, i) => i + 1
-                  ).map((n) => (
+                  {Array.from({ length: maxParty }, (_, i) => i + 1).map((n) => (
                     <option key={n} value={n}>
                       {n}
                       {unit}
@@ -425,7 +530,8 @@ export default function ReserveCalendarPage() {
                   className="flex items-center justify-between text-sm border border-gray-200 rounded-lg px-3 py-2"
                 >
                   <span className="text-gray-700">
-                    {r.date} · {r.partySize}
+                    {r.date}
+                    {r.theme && `「${r.theme}」`} · {r.partySize}
                     {unit} ·{' '}
                     {r.confirmed
                       ? '予約確定済（キャンセル不可）'
@@ -451,6 +557,71 @@ export default function ReserveCalendarPage() {
           </div>
         )}
       </div>
+
+      {/* 訓練会の開催内容のポップアップ */}
+      {popup && popupSession && (
+        <div
+          className="fixed inset-0 z-40 bg-black/50 flex items-center justify-center px-4"
+          onClick={() => setPopup(null)}
+        >
+          <div
+            className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-md max-h-[85vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <p className="text-sm text-gray-500">{popup}</p>
+            <h2 className="text-xl font-bold text-gray-800 mt-1">{popupSession.theme}</h2>
+            <dl className="text-sm border border-sky-200 rounded-xl overflow-hidden mt-4">
+              {[
+                ['時間', timeOf(popupSession) ?? '後日ご案内します'],
+                ['申込状況', `${popupCount}名 / 定員 ${popupSession.maxParticipants}名`],
+                [
+                  '開催の条件',
+                  popupSession.minParticipants > 1
+                    ? `${popupSession.minParticipants}名以上のお申し込みで開催します`
+                    : '1名から開催します',
+                ],
+              ].map(([k, v]) => (
+                <div key={k} className="flex border-b border-sky-100 last:border-b-0">
+                  <dt className="w-24 shrink-0 bg-sky-50 text-gray-600 px-3 py-2">{k}</dt>
+                  <dd className="px-3 py-2 text-gray-800">{v}</dd>
+                </div>
+              ))}
+            </dl>
+            {popupSession.description && (
+              <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap bg-gray-50 border border-gray-200 rounded-lg p-4 mt-4">
+                {popupSession.description}
+              </p>
+            )}
+            {days[popup]?.[slug]?.state === 'confirmed' && (
+              <p className="text-sm text-green-700 font-semibold mt-3">
+                この回は開催が決定しています。
+              </p>
+            )}
+            <div className="flex gap-3 mt-5">
+              <button
+                type="button"
+                onClick={() => setPopup(null)}
+                className="flex-1 border border-gray-300 text-gray-600 py-2.5 rounded-lg font-semibold hover:bg-gray-50"
+              >
+                閉じる
+              </button>
+              <button
+                type="button"
+                disabled={popupFull}
+                onClick={() => {
+                  setSelected(popup)
+                  setPartySize(1)
+                  setCouponCodes([''])
+                  setPopup(null)
+                }}
+                className="flex-1 bg-sky-600 text-white py-2.5 rounded-lg font-semibold hover:bg-sky-700 disabled:opacity-50"
+              >
+                {popupFull ? '満員です' : 'この回に申し込む'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 申込前の同意ポップアップ */}
       {showConsent && (

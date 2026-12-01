@@ -2,6 +2,7 @@ import { SITE_URL } from '@/lib/site'
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
 import { mailBody, notifyAdmins, sendMail } from '@/lib/notify'
+import { SESSION_SLUG, sessionLines, sessionOn } from '@/lib/sessions'
 
 // 毎朝9時JSTの定時処理（Vercel Cron）:
 // 1. 前日リマインダー: 明日が「確定済み」の予約について、申込者と管理者へ案内メールを送る
@@ -26,10 +27,12 @@ export async function GET(req: NextRequest) {
 
   let userMails = 0
   const adminLines: string[] = []
+  const tomorrowSession = await sessionOn(tomorrow)
   for (const d of dates ?? []) {
     const activity = Array.isArray(d.activity) ? d.activity[0] : d.activity
     const activityName = activity?.name ?? '利用区分'
     const unit = activity?.slug === 'charter' ? '社' : '名'
+    const session = activity?.slug === SESSION_SLUG ? tomorrowSession : null
 
     const { data: reqs } = await supabaseAdmin
       .from('ft_requests')
@@ -50,12 +53,15 @@ export async function GET(req: NextRequest) {
           `${user.name} 様`,
           '',
           `明日 ${tomorrow} の ${activityName}（${r.party_size}${unit}）のご予約についてご案内します。`,
+          ...(session ? ['', ...sessionLines(session), ''] : []),
           '当日は気をつけてお越しください。ご利用をお待ちしております。',
         ])
       )
       userMails++
     }
-    if (total > 0) adminLines.push(`・${activityName}: ${total}${unit}`)
+    if (total > 0) {
+      adminLines.push(`・${activityName}${session ? `「${session.theme}」` : ''}: ${total}${unit}`)
+    }
   }
 
   if (adminLines.length > 0) {

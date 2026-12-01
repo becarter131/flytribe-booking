@@ -20,8 +20,33 @@ interface FtAdminRow {
   date: string
   count: number
   minParticipants: number
+  theme: string | null // 訓練会のテーマ
+  sessionTime: string | null
   state: 'blank' | 'tentative' | 'confirmed' | 'rejected'
   requests: RequestDetail[]
+}
+
+// 訓練会の開催日
+interface SessionRow {
+  id: string
+  date: string
+  theme: string
+  startTime: string | null
+  endTime: string | null
+  description: string | null
+  minParticipants: number
+  maxParticipants: number
+  count: number
+}
+interface SessionForm {
+  id: string | null
+  date: string
+  theme: string
+  startTime: string
+  endTime: string
+  description: string
+  minParticipants: number
+  maxParticipants: number
 }
 
 const STATE_LABEL: Record<string, { label: string; color: string }> = {
@@ -161,6 +186,13 @@ export default function DashboardPage() {
   const [coupons, setCoupons] = useState<FtCoupon[]>([])
   const [transfers, setTransfers] = useState<TransferRow[]>([])
   const [transferBusy, setTransferBusy] = useState<string | null>(null)
+  // 訓練会の開催日
+  const [sessionRows, setSessionRows] = useState<SessionRow[]>([])
+  const [sessionDefaults, setSessionDefaults] = useState({ minParticipants: 1, maxParticipants: 30 })
+  const [sessionForm, setSessionForm] = useState<SessionForm | null>(null)
+  const [sessionBusy, setSessionBusy] = useState(false)
+  const [sessionError, setSessionError] = useState<string | null>(null)
+  const [calSessions, setCalSessions] = useState<Record<string, { theme: string; minParticipants: number }>>({})
   const [couponDesc, setCouponDesc] = useState('')
   const [couponUses, setCouponUses] = useState(10)
   const [hideUsedUp, setHideUsedUp] = useState(false)
@@ -194,6 +226,14 @@ export default function DashboardPage() {
         headers: { Authorization: `Bearer ${pw}` },
       })
       if (tRes.ok) setTransfers(await tRes.json())
+      const sRes = await fetch('/api/admin/ft/sessions', {
+        headers: { Authorization: `Bearer ${pw}` },
+      })
+      if (sRes.ok) {
+        const body = await sRes.json()
+        setSessionRows(body.sessions ?? [])
+        if (body.defaults) setSessionDefaults(body.defaults)
+      }
     }
     return res.ok
   }, [])
@@ -204,6 +244,7 @@ export default function DashboardPage() {
     const body = await res.json()
     setCalActivities(body.activities ?? [])
     setCalDays(body.days ?? {})
+    setCalSessions(body.sessions ?? {})
   }, [calYear, calMonth])
 
   useEffect(() => {
@@ -565,6 +606,62 @@ export default function DashboardPage() {
     }
     await fetchRows(password)
     setTransferBusy(null)
+  }
+
+  // 訓練会の開催日: 登録・変更
+  const saveSession = async () => {
+    if (!password || !sessionForm) return
+    setSessionError(null)
+    if (!sessionForm.date || !sessionForm.theme.trim()) {
+      setSessionError('日付とテーマを入力してください')
+      return
+    }
+    setSessionBusy(true)
+    const res = await fetch('/api/admin/ft/sessions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${password}`,
+      },
+      body: JSON.stringify({
+        ...(sessionForm.id ? { id: sessionForm.id } : {}),
+        date: sessionForm.date,
+        theme: sessionForm.theme,
+        startTime: sessionForm.startTime || null,
+        endTime: sessionForm.endTime || null,
+        description: sessionForm.description || null,
+        minParticipants: sessionForm.minParticipants,
+        maxParticipants: sessionForm.maxParticipants,
+      }),
+    })
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}))
+      setSessionError(body.error ?? `エラーが発生しました (${res.status})`)
+    } else {
+      setSessionForm(null)
+      await fetchRows(password)
+      await fetchCalendar()
+    }
+    setSessionBusy(false)
+  }
+
+  // 訓練会の開催日: 削除
+  const deleteSession = async (row: SessionRow) => {
+    if (!password) return
+    if (!confirm(`${row.date}「${row.theme}」の開催日を削除します。よろしいですか？\n（この日は訓練会の申込を受け付けなくなります）`)) return
+    setSessionError(null)
+    setSessionBusy(true)
+    const res = await fetch(`/api/admin/ft/sessions?id=${row.id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${password}` },
+    })
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}))
+      setSessionError(body.error ?? `エラーが発生しました (${res.status})`)
+    }
+    await fetchRows(password)
+    await fetchCalendar()
+    setSessionBusy(false)
   }
 
   const toggleCoupon = async (coupon: FtCoupon) => {
@@ -1067,7 +1164,14 @@ export default function DashboardPage() {
                       </span>
                       <span className="font-mono text-sm text-gray-500">{row.date}</span>
                     </div>
-                    <p className="font-semibold text-gray-800">{row.activityName}</p>
+                    <p className="font-semibold text-gray-800">
+                      {row.activityName}
+                      {row.theme && (
+                        <span className="ml-2 text-sky-700">
+                          「{row.theme}」{row.sessionTime && ` ${row.sessionTime}`}
+                        </span>
+                      )}
+                    </p>
                     <p className="text-sm text-gray-600">
                       予約 {row.count}
                       {unit}
@@ -1155,6 +1259,212 @@ export default function DashboardPage() {
           )}
         </div>
 
+        {/* 訓練会の開催日（登録した日だけ訓練会の申込を受け付ける） */}
+        <div className="flex flex-wrap items-center justify-between gap-3 mt-10 mb-1">
+          <h2 className="text-xl font-bold text-gray-800">🎓 訓練会の開催日</h2>
+          <button
+            type="button"
+            onClick={() => {
+              setSessionError(null)
+              setSessionForm({
+                id: null,
+                date: '',
+                theme: '',
+                startTime: '',
+                endTime: '',
+                description: '',
+                minParticipants: sessionDefaults.minParticipants,
+                maxParticipants: sessionDefaults.maxParticipants,
+              })
+            }}
+            className="bg-sky-600 text-white text-sm font-semibold px-4 py-2 rounded-lg hover:bg-sky-700"
+          >
+            ＋ 開催日を登録
+          </button>
+        </div>
+        <p className="text-sm text-gray-500 mb-3">
+          訓練会は、ここに登録した日だけ参加申込を受け付けます（それ以外の日は、利用者のカレンダーで ✕ になります）。
+          テーマと内容は、利用者が日付を押したときのポップアップに表示されます。
+          登録した日は、<strong>貸切の予約を受け付けなくなります</strong>。
+        </p>
+        {sessionError && !sessionForm && (
+          <p className="text-red-500 text-sm bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3">
+            {sessionError}
+          </p>
+        )}
+        {sessionForm && (
+          <div className="bg-white rounded-2xl shadow p-5 mb-4 border-2 border-sky-300">
+            <h3 className="font-bold text-gray-800 mb-3">
+              {sessionForm.id ? '開催日の内容を変更' : '開催日を登録'}
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block text-sm text-gray-600">
+                日付{sessionForm.id && '（変更できません）'}
+                <input
+                  type="date"
+                  value={sessionForm.date}
+                  disabled={!!sessionForm.id}
+                  onChange={(e) => setSessionForm({ ...sessionForm, date: e.target.value })}
+                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 disabled:bg-gray-100"
+                />
+              </label>
+              <label className="block text-sm text-gray-600">
+                テーマ（カレンダーに出ます・短めに）
+                <input
+                  type="text"
+                  maxLength={40}
+                  value={sessionForm.theme}
+                  onChange={(e) => setSessionForm({ ...sessionForm, theme: e.target.value })}
+                  placeholder="例: 測量訓練"
+                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                />
+              </label>
+              <label className="block text-sm text-gray-600">
+                開始時刻（任意）
+                <input
+                  type="time"
+                  value={sessionForm.startTime}
+                  onChange={(e) => setSessionForm({ ...sessionForm, startTime: e.target.value })}
+                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                />
+              </label>
+              <label className="block text-sm text-gray-600">
+                終了時刻（任意）
+                <input
+                  type="time"
+                  value={sessionForm.endTime}
+                  onChange={(e) => setSessionForm({ ...sessionForm, endTime: e.target.value })}
+                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                />
+              </label>
+              <label className="block text-sm text-gray-600">
+                最低催行人数（この人数に達すると確定にできます）
+                <input
+                  type="number"
+                  min={1}
+                  max={200}
+                  value={sessionForm.minParticipants}
+                  onChange={(e) =>
+                    setSessionForm({ ...sessionForm, minParticipants: Number(e.target.value) })
+                  }
+                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                />
+              </label>
+              <label className="block text-sm text-gray-600">
+                定員
+                <input
+                  type="number"
+                  min={1}
+                  max={200}
+                  value={sessionForm.maxParticipants}
+                  onChange={(e) =>
+                    setSessionForm({ ...sessionForm, maxParticipants: Number(e.target.value) })
+                  }
+                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                />
+              </label>
+              <label className="block text-sm text-gray-600 sm:col-span-2">
+                内容の説明（ポップアップに出ます。対象者・持ち物・当日の流れなど）
+                <textarea
+                  rows={5}
+                  maxLength={1000}
+                  value={sessionForm.description}
+                  onChange={(e) => setSessionForm({ ...sessionForm, description: e.target.value })}
+                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                />
+              </label>
+            </div>
+            {sessionError && (
+              <p className="text-red-500 text-sm bg-red-50 border border-red-200 rounded-lg px-3 py-2 mt-3">
+                {sessionError}
+              </p>
+            )}
+            <div className="flex gap-3 mt-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setSessionForm(null)
+                  setSessionError(null)
+                }}
+                className="border border-gray-300 text-gray-600 px-4 py-2 rounded-lg hover:bg-gray-50"
+              >
+                やめる
+              </button>
+              <button
+                type="button"
+                disabled={sessionBusy}
+                onClick={saveSession}
+                className="bg-sky-600 text-white font-semibold px-6 py-2 rounded-lg hover:bg-sky-700 disabled:opacity-50"
+              >
+                {sessionBusy ? '保存中...' : sessionForm.id ? '変更を保存' : '登録する'}
+              </button>
+            </div>
+          </div>
+        )}
+        <div className="space-y-2">
+          {sessionRows.map((row) => (
+            <div
+              key={row.id}
+              className="bg-white rounded-xl border border-gray-200 p-4 flex flex-wrap items-start justify-between gap-3"
+            >
+              <div className="min-w-0">
+                <p className="font-bold text-gray-800">
+                  <span className="font-mono text-sm text-gray-500 mr-2">{row.date}</span>
+                  {row.theme}
+                </p>
+                <p className="text-sm text-gray-600 mt-1">
+                  {(row.startTime || row.endTime) && (
+                    <>
+                      {row.startTime ?? ''}〜{row.endTime ?? ''}・
+                    </>
+                  )}
+                  申込 {row.count}名 / 最低 {row.minParticipants}名・定員 {row.maxParticipants}名
+                </p>
+                {row.description && (
+                  <p className="text-xs text-gray-500 mt-1 whitespace-pre-wrap line-clamp-3">
+                    {row.description}
+                  </p>
+                )}
+              </div>
+              <div className="flex gap-2 shrink-0">
+                <button
+                  type="button"
+                  disabled={sessionBusy}
+                  onClick={() => {
+                    setSessionError(null)
+                    setSessionForm({
+                      id: row.id,
+                      date: row.date,
+                      theme: row.theme,
+                      startTime: row.startTime ?? '',
+                      endTime: row.endTime ?? '',
+                      description: row.description ?? '',
+                      minParticipants: row.minParticipants,
+                      maxParticipants: row.maxParticipants,
+                    })
+                  }}
+                  className="text-sm text-sky-700 border border-sky-300 px-3 py-1.5 rounded-lg hover:bg-sky-50 disabled:opacity-50"
+                >
+                  変更
+                </button>
+                <button
+                  type="button"
+                  disabled={sessionBusy}
+                  onClick={() => deleteSession(row)}
+                  className="text-sm text-red-600 border border-red-200 px-3 py-1.5 rounded-lg hover:bg-red-50 disabled:opacity-50"
+                >
+                  削除
+                </button>
+              </div>
+            </div>
+          ))}
+          {sessionRows.length === 0 && (
+            <p className="text-center text-gray-500 py-4 bg-white rounded-xl border border-dashed border-gray-300">
+              今後の開催日は登録されていません（訓練会はすべての日が ✕ になっています）
+            </p>
+          )}
+        </div>
+
         {/* カレンダー管理（受付停止の設定） */}
         <h2 className="text-xl font-bold text-gray-800 mt-10 mb-4">
           カレンダー管理（受付停止の設定）
@@ -1208,6 +1518,11 @@ export default function DashboardPage() {
                   } ${calSelected === key ? 'ring-2 ring-sky-500' : ''}`}
                 >
                   <span className="font-medium">{d.getDate()}</span>
+                  {!isPast && calSessions[key] && (
+                    <span className="text-[9px] leading-none font-semibold text-sky-700 line-clamp-1 break-all">
+                      {calSessions[key].theme}
+                    </span>
+                  )}
                   {!isPast && (
                     <>
                       {/* 申込のある区分は 申込数/催行人数 を表示（色は状態） */}
@@ -1220,7 +1535,10 @@ export default function DashboardPage() {
                               key={a.slug}
                               className={`text-[9px] leading-none font-mono font-semibold ${CAL_TEXT[ci.state]}`}
                             >
-                              {ci.count}/{a.minParticipants}
+                              {ci.count}/
+                              {a.slug === 'meetup' && calSessions[key]
+                                ? calSessions[key].minParticipants
+                                : a.minParticipants}
                             </span>
                           )
                         })}

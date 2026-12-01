@@ -1,6 +1,7 @@
 // FlyTribeBooking の共通ロジック
 // 飛行場は1つの資源なので、どれかの利用区分で「確定」した日は
-// 他の区分では「埋まり（occupied）」として予約不可になる
+// 他の区分では「埋まり（occupied）」として予約不可になる。
+// 訓練会（slug=meetup）は、当社が登録した開催日だけ申込できる（lib/sessions.ts）
 
 export type FtDateState = 'blank' | 'tentative' | 'confirmed' | 'rejected' | 'occupied'
 

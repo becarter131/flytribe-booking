@@ -54,7 +54,7 @@ export async function orderLabel(order: OrderRef): Promise<string> {
 
 // チケットコードを発行する。失敗時は error を返す（呼び出し側でやり直せるようにする）
 export async function issueTickets(order: OrderRef): Promise<{ error: string | null }> {
-  // ===== 利用券（飛行会・貸切）: セットは1回券コードを枚数分発行する =====
+  // ===== 利用券（訓練会・貸切）: セットは1回券コードを枚数分発行する =====
   if (order.shop_product_id) {
     const { data: product } = await supabaseAdmin
       .from('ft_shop_products')

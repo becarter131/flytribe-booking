@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
 
-// 利用券（飛行会・貸切）の商品一覧
+// 利用券（訓練会・貸切）の商品一覧
 export async function GET() {
   const { data, error } = await supabaseAdmin
     .from('ft_shop_products')

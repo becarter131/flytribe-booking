@@ -11,7 +11,7 @@ const schema = z
   .object({
     basicItemId: z.uuid().optional(),             // 講座チケット: 基本講習
     optionItemIds: z.array(z.uuid()).max(3).optional().default([]), // 限定解除オプション
-    shopProductId: z.uuid().optional(),           // 利用券（飛行会・貸切）
+    shopProductId: z.uuid().optional(),           // 利用券（訓練会・貸切）
     userId: z.uuid(),
     paymentMethod: z.enum(['card', 'bank_transfer']).optional().default('card'),
   })
@@ -34,7 +34,7 @@ interface Line {
   courseItemId?: string
 }
 
-// ショップ購入: 利用券（飛行会・貸切）または 講座チケット（基本講習 + 限定解除オプション）。
+// ショップ購入: 利用券（訓練会・貸切）または 講座チケット（基本講習 + 限定解除オプション）。
 // - カード: Stripe Checkout へ進む（決済完了の Webhook でチケットを発行）
 // - 銀行振込: 会社の口座を案内して振込待ちにする（管理者が入金確認するとチケットを発行）
 export async function POST(req: NextRequest) {

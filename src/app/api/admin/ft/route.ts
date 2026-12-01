@@ -5,6 +5,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireAdmin } from '@/lib/admin-auth'
 import { computeOwnState } from '@/lib/ft'
 import { mailBody, notifyAdmins, sendMail } from '@/lib/notify'
+import { SESSION_SLUG, sessionLines, sessionOn, sessionsBetween, sessionTime } from '@/lib/sessions'
 
 // 予約リクエストのある日付の一覧（管理者用）
 export async function GET(req: NextRequest) {
@@ -12,7 +13,7 @@ export async function GET(req: NextRequest) {
   if (denied) return denied
 
   const today = new Date().toISOString().slice(0, 10)
-  const [{ data: activities }, { data: requests }, { data: dates }] = await Promise.all([
+  const [{ data: activities }, { data: requests }, { data: dates }, sessionList] = await Promise.all([
     supabaseAdmin.from('ft_activities').select('*').eq('is_active', true).order('sort'),
     supabaseAdmin
       .from('ft_requests')
@@ -24,7 +25,9 @@ export async function GET(req: NextRequest) {
       .from('ft_dates')
       .select('activity_id, date, operator_status')
       .gte('date', today),
+    sessionsBetween(today),
   ])
+  const sessionByDate = new Map(sessionList.map((s) => [s.date, s]))
 
   const operator = new Map<string, 'none' | 'approved' | 'rejected'>()
   for (const d of dates ?? []) operator.set(`${d.activity_id}|${d.date}`, d.operator_status)
@@ -69,14 +72,19 @@ export async function GET(req: NextRequest) {
     const [activityId, date] = key.split('|')
     const activity = (activities ?? []).find((a) => a.id === activityId)
     if (!activity) continue
+    // 訓練会は開催日ごとのテーマ・最低催行人数を使う
+    const session = activity.slug === SESSION_SLUG ? sessionByDate.get(date) : undefined
+    const minParticipants: number = session?.minParticipants ?? activity.min_participants
     rows.push({
       activityId,
       activitySlug: activity.slug,
       activityName: activity.name,
       date,
       count,
-      minParticipants: activity.min_participants,
-      state: computeOwnState(count, activity.min_participants, operator.get(key) ?? 'none'),
+      minParticipants,
+      theme: session?.theme ?? null,
+      sessionTime: session ? sessionTime(session) : null,
+      state: computeOwnState(count, minParticipants, operator.get(key) ?? 'none'),
       requests: (details.get(key) ?? []).sort((a, b) =>
         a.createdAt.localeCompare(b.createdAt)
       ),
@@ -122,11 +130,13 @@ export async function PATCH(req: NextRequest) {
         .reduce((s, r) => s + r.party_size, 0)
 
     const own = (activities ?? []).find((a) => a.id === activityId)
-    if (own && countOf(activityId) < own.min_participants) {
+    const ownSession = own?.slug === SESSION_SLUG ? await sessionOn(date) : null
+    const ownMin: number = ownSession?.minParticipants ?? own?.min_participants ?? 1
+    if (own && countOf(activityId) < ownMin) {
       const unit = own.slug === 'charter' ? '社' : '名'
       return NextResponse.json(
         {
-          error: `最低催行人数（${own.min_participants}${unit}）に達していないため確定にできません`,
+          error: `最低催行人数（${ownMin}${unit}）に達していないため確定にできません`,
         },
         { status: 400 }
       )
@@ -158,10 +168,12 @@ export async function PATCH(req: NextRequest) {
 
     const { data: targetActivity } = await supabaseAdmin
       .from('ft_activities')
-      .select('name')
+      .select('name, slug')
       .eq('id', activityId)
       .single()
     const activityName = targetActivity?.name ?? '利用区分'
+    const confirmedSession = targetActivity?.slug === SESSION_SLUG ? await sessionOn(date) : null
+    const themeLines = confirmedSession ? ['', ...sessionLines(confirmedSession)] : []
 
     // その日の申込者全員へ確定メールを送る
     const { data: confirmed } = await supabaseAdmin
@@ -182,6 +194,8 @@ export async function PATCH(req: NextRequest) {
           `${user.name} 様`,
           '',
           `${date} の ${activityName} のご予約が確定しました。`,
+          ...themeLines,
+          '',
           '当日のご利用をお待ちしております。',
         ])
       )
@@ -198,6 +212,7 @@ export async function PATCH(req: NextRequest) {
       `【予約確定】${date} ${activityName}（${totalCount}${unit}）`,
       mailBody([
         `${date} の ${activityName} が予約確定になりました。`,
+        ...themeLines,
         '',
         `確定人数: ${totalCount}${unit}（申込 ${(confirmed ?? []).length}件）`,
         '申込者全員へ確定の通知を送信済みです。',

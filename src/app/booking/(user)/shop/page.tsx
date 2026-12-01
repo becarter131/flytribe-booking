@@ -264,7 +264,7 @@ export default function ShopPage() {
           </p>
         )}
 
-        {/* 利用券（飛行会・貸切） */}
+        {/* 利用券（訓練会・貸切） */}
         {products.length > 0 && (
           <>
             <h2 className="font-bold text-gray-700 mb-2">利用券</h2>
@@ -293,7 +293,7 @@ export default function ShopPage() {
                         )}
                       </h3>
                       <p className="text-xs text-gray-500 mt-0.5">
-                        {p.activitySlug === 'meetup' ? '飛行会' : '貸切業務'}の予約に使える
+                        {p.activitySlug === 'meetup' ? '訓練会の参加申込' : '貸切業務の予約'}に使える
                         {p.uses > 1
                           ? `1回券コードを${p.uses}枚発行します（1枚ずつ譲渡可能）`
                           : '1回券コードを発行します'}
