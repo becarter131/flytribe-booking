@@ -24,7 +24,7 @@ export default async function HomePage() {
     <main className="min-h-screen bg-gradient-to-br from-sky-50 to-blue-100">
       <div className="max-w-2xl mx-auto px-4 py-8 text-center">
         <AuthButtons />
-        <h1 className="text-4xl font-bold text-sky-800 mt-6 mb-4">フライトライブ予約システム</h1>
+        <h1 className="text-4xl font-bold text-sky-800 mt-6 mb-4">AICHI AIR BASE 予約システム</h1>
         <p className="text-lg text-gray-600 mb-12">
           AICHI AIR BASEのご利用予約はこちらから。利用にはチケットが必要です。
         </p>

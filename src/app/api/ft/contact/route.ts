@@ -5,9 +5,9 @@ import { mailBody, sendMailAs } from '@/lib/notify'
 const CONTACT_TO = 'info@flytribe.co.jp'
 // info@ への転送は noreply@ から送る。
 // from と to を同一アドレス（info@→info@）にすると Gmail が迷惑メール判定・破棄することがあるため
-const NOTIFY_FROM = 'フライトライブ予約システム <noreply@flytribe.co.jp>'
+const NOTIFY_FROM = 'AICHI AIR BASE 予約システム <noreply@flytribe.co.jp>'
 // 問い合わせ者への受付返信は info@ から（返信もそのまま info@ に届く）
-const CONTACT_FROM = 'フライトライブ予約システム <info@flytribe.co.jp>'
+const CONTACT_FROM = 'AICHI AIR BASE 予約システム <info@flytribe.co.jp>'
 
 const schema = z.object({
   name: z.string().min(1).max(100),

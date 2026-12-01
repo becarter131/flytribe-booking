@@ -10,7 +10,7 @@ export async function sendMail(
   text: string
 ): Promise<void> {
   const key = process.env.RESEND_API_KEY
-  const from = process.env.MAIL_FROM // 例: フライトライブ予約 <noreply@flytribe.co.jp>
+  const from = process.env.MAIL_FROM // 例: AICHI AIR BASE 予約システム <noreply@flytribe.co.jp>
   const recipients = (Array.isArray(to) ? to : [to]).filter(Boolean)
   if (!key || !from || recipients.length === 0) return
   try {
@@ -71,7 +71,7 @@ export async function notifyAdmins(subject: string, text: string): Promise<void>
   await sendMail(emails, subject, text)
 }
 
-const SIGNATURE = `\n\n──\nフライトライブ予約システム\n${SITE_URL}/booking`
+const SIGNATURE = `\n\n──\nAICHI AIR BASE 予約システム\n${SITE_URL}/booking`
 
 export function mailBody(lines: string[]): string {
   return lines.join('\n') + SIGNATURE

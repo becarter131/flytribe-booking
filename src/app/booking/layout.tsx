@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import SiteFooter from '@/components/SiteFooter'
 
 export const metadata: Metadata = {
-  title: 'フライトライブ予約システム',
+  title: 'AICHI AIR BASE 予約システム',
   description: 'ドローン飛行場の利用予約システム（貸切業務・国家資格講座・訓練会）',
 }
 

@@ -56,7 +56,7 @@ export async function POST(req: NextRequest) {
 
   await sendMail(
     account.email,
-    '【フライトライブ予約システム】パスワード再設定のご案内',
+    '【AICHI AIR BASE 予約システム】パスワード再設定のご案内',
     mailBody([
       `${account.name} 様`,
       '',

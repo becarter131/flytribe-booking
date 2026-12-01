@@ -249,7 +249,7 @@ export default function ReserveCalendarPage() {
         </h1>
         {activity && isSession && (
           <p className="text-sm text-gray-500 mb-4">
-            当社が日程とテーマを決めて開催します。テーマの付いた日を押すと、内容を確認して参加を申し込めます。
+            株式会社フライトライブが日程とテーマを決めて開催します。テーマの付いた日を押すと、内容を確認して参加を申し込めます。
             お申し込み後、管理者の承認をもって参加確定となります。
           </p>
         )}
