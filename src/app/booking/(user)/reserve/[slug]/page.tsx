@@ -269,8 +269,14 @@ export default function ReserveCalendarPage() {
       ? session.parts.every((p) => p.count >= p.capacity)
       : count >= session.maxParticipants
   const popupFull = popupSession ? isFull(popupSession, popupCount) : false
-  const timeOf = (s: SessionInfo) =>
-    s.startTime || s.endTime ? `${s.startTime ?? ''}〜${s.endTime ?? ''}` : null
+  // 1日の時間が未入力で部に時間があれば、最初の開始〜最後の終了を出す
+  const timeOf = (s: SessionInfo) => {
+    if (s.startTime || s.endTime) return `${s.startTime ?? ''}〜${s.endTime ?? ''}`
+    const starts = s.parts.map((p) => p.startTime).filter((t): t is string => !!t).sort()
+    const ends = s.parts.map((p) => p.endTime).filter((t): t is string => !!t).sort()
+    if (starts.length === 0 && ends.length === 0) return null
+    return `${starts[0] ?? ''}〜${ends[ends.length - 1] ?? ''}`
+  }
   // 人数の選択肢の上限（訓練会は残り枠まで）
   const selectedParts = selectedSession ? selectedSession.parts.filter((p) => partIds.includes(p.id)) : []
   const maxParty = selectedSession

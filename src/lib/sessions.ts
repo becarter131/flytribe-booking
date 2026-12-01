@@ -110,6 +110,16 @@ export function sessionTime(s: { startTime: string | null; endTime: string | nul
   return `${s.startTime ?? ''}〜${s.endTime ?? ''}`
 }
 
+// 開催日全体の時間。1日の時間が未入力で部に時間があれば、最初の開始〜最後の終了を使う
+export function sessionSpan(s: FtSession): string | null {
+  const own = sessionTime(s)
+  if (own) return own
+  const starts = s.parts.map((p) => p.startTime).filter((t): t is string => !!t).sort()
+  const ends = s.parts.map((p) => p.endTime).filter((t): t is string => !!t).sort()
+  if (starts.length === 0 && ends.length === 0) return null
+  return `${starts[0] ?? ''}〜${ends[ends.length - 1] ?? ''}`
+}
+
 // 「午前の部（10:00〜12:00）」
 export function partLabel(p: FtPart): string {
   const time = sessionTime(p)
@@ -124,7 +134,7 @@ export function partNames(s: FtSession | null | undefined, partIds: string[] | n
 
 // メールに入れる開催内容の行。partIds を渡すと「参加する部」も入れる
 export function sessionLines(s: FtSession, partIds?: string[] | null): string[] {
-  const time = sessionTime(s)
+  const time = sessionSpan(s)
   const names = partNames(s, partIds)
   return [
     `テーマ: ${s.theme}`,

@@ -12,7 +12,7 @@ import {
   sessionLines,
   sessionOn,
   sessionsBetween,
-  sessionTime,
+  sessionSpan,
 } from '@/lib/sessions'
 
 // 予約リクエストのある日付の一覧（管理者用）
@@ -94,7 +94,7 @@ export async function GET(req: NextRequest) {
       count,
       minParticipants,
       theme: session?.theme ?? null,
-      sessionTime: session ? sessionTime(session) : null,
+      sessionTime: session ? sessionSpan(session) : null,
       // 部ごとの申込人数（当日の準備用）
       parts: (session?.parts ?? []).map((p) => ({
         name: p.name,
