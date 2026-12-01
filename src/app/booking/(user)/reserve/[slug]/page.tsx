@@ -68,6 +68,25 @@ const STATE_STYLE: Record<FtDateState, string> = {
 
 const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土']
 
+// 説明文の中の URL を、押せるリンクにして返す
+function linkify(text: string) {
+  return text.split(/(https?:\/\/[^\s　]+)/g).map((part, i) =>
+    /^https?:\/\//.test(part) ? (
+      <a
+        key={i}
+        href={part}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="text-sky-700 underline break-all"
+      >
+        {part}
+      </a>
+    ) : (
+      part
+    )
+  )
+}
+
 function ymd(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
@@ -712,7 +731,7 @@ export default function ReserveCalendarPage() {
             )}
             {popupSession.description && (
               <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap bg-gray-50 border border-gray-200 rounded-lg p-4 mt-4">
-                {popupSession.description}
+                {linkify(popupSession.description)}
               </p>
             )}
             {days[popup]?.[slug]?.state === 'confirmed' && (

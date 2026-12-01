@@ -28,6 +28,37 @@ interface FtAdminRow {
   requests: RequestDetail[]
 }
 
+// 訓練会の開催日を新しく登録するとき、内容の説明に最初から入れておく文面（回ごとに書き換えて使う）
+const SESSION_DESCRIPTION_TEMPLATE = `■ こんな方におすすめ
+・訓練：運搬の実務を想定して訓練したい方（操縦の経験がある方）
+・体験：ドローンを触るのが初めての方（資格は不要です）
+・訓練と体験の両方に参加することも、見学だけの参加もできます。
+
+■ 当日の内容
+・訓練：物資運搬を想定した離着陸と荷下ろしの訓練
+・体験：スタッフが横について操縦を体験
+
+■ 持ち物・機体
+・訓練：機体の持ち込みを歓迎します。お持ちの場合は、予備バッテリーと、保険の加入が分かるものもご持参ください。
+・体験：手ぶらで参加できます（機体は貸し出します）
+・動きやすい服装と、歩きやすい靴でお越しください（屋外です）
+
+■ 参加費
+・訓練会参加券 1枚（訓練と体験の両方に出ても1枚です）
+
+■ 撮影について
+・当日の様子を撮影し、YouTube などで公開することがあります。
+・映りたくない方は、当日スタッフにお知らせください。
+
+■ 集合
+・参加する部の開始15分前までに、下記の入場口からお入りください。
+　https://maps.app.goo.gl/t2nexbSRFbPqVdp86
+・駐車場あり（台数に限りがあります）
+
+■ 天候・開催について
+・雨や強風の場合は中止し、チケットをお返しします。
+・申込人数が少ない場合は開催を見送ることがあります（その場合もチケットをお返しします）。`
+
 // 訓練会の開催日
 interface SessionRow {
   id: string
@@ -1303,7 +1334,7 @@ export default function DashboardPage() {
                 theme: '',
                 startTime: '',
                 endTime: '',
-                description: '',
+                description: SESSION_DESCRIPTION_TEMPLATE,
                 minParticipants: sessionDefaults.minParticipants,
                 maxParticipants: sessionDefaults.maxParticipants,
                 parts: [],
@@ -1508,7 +1539,7 @@ export default function DashboardPage() {
               <label className="block text-sm text-gray-600 sm:col-span-2">
                 内容の説明（ポップアップに出ます。対象者・持ち物・当日の流れなど）
                 <textarea
-                  rows={5}
+                  rows={14}
                   maxLength={1000}
                   value={sessionForm.description}
                   onChange={(e) => setSessionForm({ ...sessionForm, description: e.target.value })}
