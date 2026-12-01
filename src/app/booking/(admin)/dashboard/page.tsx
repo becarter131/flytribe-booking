@@ -59,6 +59,37 @@ const SESSION_DESCRIPTION_TEMPLATE = `■ こんな方におすすめ
 ・雨や強風の場合は中止し、チケットをお返しします。
 ・申込人数が少ない場合は開催を見送ることがあります（その場合もチケットをお返しします）。`
 
+// 無料チケットのキャンペーン
+interface CampaignRow {
+  id: string
+  slug: string
+  name: string
+  deadline: string
+  isActive: boolean
+  open: boolean
+  claimCount: number
+  usedCount: number
+  claims: {
+    userName: string
+    email: string | null
+    phone: string | null
+    code: string | null
+    used: boolean
+    claimedAt: string
+  }[]
+}
+interface CampaignForm {
+  id: string | null
+  name: string
+  slug: string
+  deadline: string
+  isActive: boolean
+}
+// 今日から n 日後の日付（日本時間・YYYY-MM-DD）
+function jstDatePlus(days: number): string {
+  return new Date(Date.now() + 9 * 3600 * 1000 + days * 86400000).toISOString().slice(0, 10)
+}
+
 // 訓練会の開催日
 interface SessionRow {
   id: string
@@ -237,6 +268,12 @@ export default function DashboardPage() {
   const [sessionBusy, setSessionBusy] = useState(false)
   const [sessionError, setSessionError] = useState<string | null>(null)
   const [calSessions, setCalSessions] = useState<Record<string, { theme: string; minParticipants: number }>>({})
+  // 無料チケットのキャンペーン
+  const [campaigns, setCampaigns] = useState<CampaignRow[]>([])
+  const [campaignForm, setCampaignForm] = useState<CampaignForm | null>(null)
+  const [campaignBusy, setCampaignBusy] = useState(false)
+  const [campaignError, setCampaignError] = useState<string | null>(null)
+  const [copiedCampaign, setCopiedCampaign] = useState<string | null>(null)
   const [couponDesc, setCouponDesc] = useState('')
   const [couponUses, setCouponUses] = useState(10)
   const [hideUsedUp, setHideUsedUp] = useState(false)
@@ -278,6 +315,10 @@ export default function DashboardPage() {
         setSessionRows(body.sessions ?? [])
         if (body.defaults) setSessionDefaults(body.defaults)
       }
+      const cpRes = await fetch('/api/admin/ft/campaigns', {
+        headers: { Authorization: `Bearer ${pw}` },
+      })
+      if (cpRes.ok) setCampaigns(await cpRes.json())
     }
     return res.ok
   }, [])
@@ -650,6 +691,41 @@ export default function DashboardPage() {
     }
     await fetchRows(password)
     setTransferBusy(null)
+  }
+
+  // 無料チケットのキャンペーン: 登録・変更（受付の停止・再開も同じ）
+  const saveCampaign = async (form: CampaignForm) => {
+    if (!password) return false
+    setCampaignError(null)
+    if (!form.name.trim() || !form.slug.trim() || !form.deadline) {
+      setCampaignError('名前・リンクの末尾・受け取り期限を入力してください')
+      return false
+    }
+    setCampaignBusy(true)
+    const res = await fetch('/api/admin/ft/campaigns', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${password}`,
+      },
+      body: JSON.stringify({
+        ...(form.id ? { id: form.id } : {}),
+        name: form.name,
+        slug: form.slug,
+        deadline: form.deadline,
+        isActive: form.isActive,
+      }),
+    })
+    let ok = true
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}))
+      setCampaignError(body.error ?? `エラーが発生しました (${res.status})`)
+      ok = false
+    } else {
+      await fetchRows(password)
+    }
+    setCampaignBusy(false)
+    return ok
   }
 
   // 訓練会の開催日: 登録・変更
@@ -1679,6 +1755,195 @@ export default function DashboardPage() {
           {sessionRows.length === 0 && (
             <p className="text-center text-gray-500 py-4 bg-white rounded-xl border border-dashed border-gray-300">
               今後の開催日は登録されていません（訓練会はすべての日が ✕ になっています）
+            </p>
+          )}
+        </div>
+
+        {/* 無料チケットのキャンペーン（共通のリンクを配り、開いた会員に訓練会の無料チケットを1人1枚発行する） */}
+        <div className="flex flex-wrap items-center justify-between gap-3 mt-10 mb-1">
+          <h2 className="text-xl font-bold text-gray-800">🎁 無料チケットのキャンペーン</h2>
+          <button
+            type="button"
+            onClick={() => {
+              setCampaignError(null)
+              setCampaignForm({ id: null, name: '', slug: '', deadline: jstDatePlus(7), isActive: true })
+            }}
+            className="bg-sky-600 text-white text-sm font-semibold px-4 py-2 rounded-lg hover:bg-sky-700"
+          >
+            ＋ キャンペーンを作る
+          </button>
+        </div>
+        <p className="text-sm text-gray-500 mb-3">
+          リンクを公式LINEなどで配ると、開いた人が会員登録（ログイン）して、訓練会に1回使える無料チケットを受け取れます。
+          お一人様1枚まで（同じ電話番号の別アカウントにも出しません）・発行枚数の上限なし・チケットの有効期限は受け取りから6か月です。
+        </p>
+        {campaignError && !campaignForm && (
+          <p className="text-red-500 text-sm bg-red-50 border border-red-200 rounded-lg px-3 py-2 mb-3">
+            {campaignError}
+          </p>
+        )}
+        {campaignForm && (
+          <div className="bg-white rounded-2xl shadow p-5 mb-4 border-2 border-sky-300">
+            <h3 className="font-bold text-gray-800 mb-3">
+              {campaignForm.id ? 'キャンペーンを変更' : 'キャンペーンを作る'}
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label className="block text-sm text-gray-600 sm:col-span-2">
+                名前（受け取りページとチケットに出ます）
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={campaignForm.name}
+                  onChange={(e) => setCampaignForm({ ...campaignForm, name: e.target.value })}
+                  placeholder="例: 公式LINE 友だち限定 2026年12月"
+                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                />
+              </label>
+              <label className="block text-sm text-gray-600">
+                リンクの末尾（半角の英小文字・数字・ハイフン）
+                <input
+                  type="text"
+                  maxLength={40}
+                  value={campaignForm.slug}
+                  onChange={(e) =>
+                    setCampaignForm({ ...campaignForm, slug: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '') })
+                  }
+                  placeholder="例: line-2026-12"
+                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 font-mono"
+                />
+              </label>
+              <label className="block text-sm text-gray-600">
+                受け取り期限（この日の終わりまで）
+                <input
+                  type="date"
+                  value={campaignForm.deadline}
+                  onChange={(e) => setCampaignForm({ ...campaignForm, deadline: e.target.value })}
+                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                />
+              </label>
+            </div>
+            <p className="text-xs text-gray-500 mt-2 break-all">
+              配るリンク: {typeof window !== 'undefined' ? window.location.origin : ''}/booking/campaign/
+              {campaignForm.slug || '（リンクの末尾）'}
+            </p>
+            {campaignError && (
+              <p className="text-red-500 text-sm bg-red-50 border border-red-200 rounded-lg px-3 py-2 mt-3">
+                {campaignError}
+              </p>
+            )}
+            <div className="flex gap-3 mt-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setCampaignForm(null)
+                  setCampaignError(null)
+                }}
+                className="border border-gray-300 text-gray-600 px-4 py-2 rounded-lg hover:bg-gray-50"
+              >
+                やめる
+              </button>
+              <button
+                type="button"
+                disabled={campaignBusy}
+                onClick={async () => {
+                  if (await saveCampaign(campaignForm)) setCampaignForm(null)
+                }}
+                className="bg-sky-600 text-white font-semibold px-6 py-2 rounded-lg hover:bg-sky-700 disabled:opacity-50"
+              >
+                {campaignBusy ? '保存中...' : campaignForm.id ? '変更を保存' : '作成する'}
+              </button>
+            </div>
+          </div>
+        )}
+        <div className="space-y-2">
+          {campaigns.map((c) => {
+            const url = `${typeof window !== 'undefined' ? window.location.origin : ''}/booking/campaign/${c.slug}`
+            return (
+              <div key={c.id} className="bg-white rounded-xl border border-gray-200 p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-bold text-gray-800">
+                      <span
+                        className={`text-xs font-medium px-2 py-0.5 rounded-full mr-2 ${
+                          c.open ? 'bg-green-100 text-green-800' : 'bg-gray-200 text-gray-600'
+                        }`}
+                      >
+                        {c.open ? '受付中' : c.isActive ? '期限切れ' : '停止中'}
+                      </span>
+                      {c.name}
+                    </p>
+                    <p className="text-xs font-mono text-gray-600 break-all mt-1">{url}</p>
+                    <p className="text-sm text-gray-600 mt-1">
+                      受け取り期限 {c.deadline}・受け取り {c.claimCount}名（うち使用済み {c.usedCount}名）
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(url).then(() => {
+                          setCopiedCampaign(c.id)
+                          setTimeout(() => setCopiedCampaign(null), 2000)
+                        })
+                      }}
+                      className="text-sm bg-sky-600 text-white px-3 py-1.5 rounded-lg hover:bg-sky-700"
+                    >
+                      {copiedCampaign === c.id ? 'コピーしました' : 'リンクをコピー'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={campaignBusy}
+                      onClick={() => {
+                        setCampaignError(null)
+                        setCampaignForm({ id: c.id, name: c.name, slug: c.slug, deadline: c.deadline, isActive: c.isActive })
+                      }}
+                      className="text-sm text-sky-700 border border-sky-300 px-3 py-1.5 rounded-lg hover:bg-sky-50 disabled:opacity-50"
+                    >
+                      変更
+                    </button>
+                    <button
+                      type="button"
+                      disabled={campaignBusy}
+                      onClick={() => {
+                        if (
+                          confirm(
+                            c.isActive
+                              ? `「${c.name}」の受け取りを止めます。よろしいですか？\n（すでに受け取ったチケットは、そのまま使えます）`
+                              : `「${c.name}」の受け取りを再開します。よろしいですか？`
+                          )
+                        ) {
+                          void saveCampaign({ id: c.id, name: c.name, slug: c.slug, deadline: c.deadline, isActive: !c.isActive })
+                        }
+                      }}
+                      className="text-sm text-red-600 border border-red-200 px-3 py-1.5 rounded-lg hover:bg-red-50 disabled:opacity-50"
+                    >
+                      {c.isActive ? '受け取りを止める' : '受け取りを再開'}
+                    </button>
+                  </div>
+                </div>
+                {c.claims.length > 0 && (
+                  <details className="text-sm text-gray-600 mt-2">
+                    <summary className="cursor-pointer hover:text-gray-800">受け取った人（{c.claims.length}名）</summary>
+                    <ul className="mt-2 space-y-1">
+                      {c.claims.map((cl, i) => (
+                        <li key={i} className="border border-gray-200 rounded-lg px-3 py-2 break-all">
+                          <span className="font-semibold text-gray-800">{cl.userName}</span>・{cl.email}
+                          {cl.phone && <>・{cl.phone}</>}・<span className="font-mono">{cl.code}</span>・
+                          <span className={cl.used ? 'text-green-700 font-semibold' : 'text-gray-500'}>
+                            {cl.used ? '使用済み' : '未使用'}
+                          </span>
+                          ・{mdLabel(cl.claimedAt)} 受け取り
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </div>
+            )
+          })}
+          {campaigns.length === 0 && (
+            <p className="text-center text-gray-500 py-4 bg-white rounded-xl border border-dashed border-gray-300">
+              キャンペーンはまだありません
             </p>
           )}
         </div>

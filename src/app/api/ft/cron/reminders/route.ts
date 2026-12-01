@@ -55,6 +55,9 @@ export async function GET(req: NextRequest) {
           `明日 ${tomorrow} の ${activityName}（${r.party_size}${unit}）のご予約についてご案内します。`,
           ...(session ? ['', ...sessionLines(session, r.part_ids as string[] | null), ''] : []),
           '当日は気をつけてお越しください。ご利用をお待ちしております。',
+          '',
+          'ご都合が悪くなった場合は、お手数ですがお問い合わせフォームからお知らせください。',
+          `${SITE_URL}/booking/contact`,
         ])
       )
       userMails++

@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
+import { takeReturnTo } from '@/lib/return-to'
 
 const schema = z.object({
   name: z.string().min(1, { error: 'お名前を入力してください' }).max(100),
@@ -48,7 +49,7 @@ export default function RegisterPage() {
       const body = await res.json().catch(() => ({}))
       if (res.ok && body.id) {
         localStorage.setItem('ftUserId', body.id)
-        window.location.assign('/booking')
+        window.location.assign(takeReturnTo())
       } else {
         setApiError(body.error ?? `エラーが発生しました (${res.status})`)
       }

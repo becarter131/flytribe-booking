@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import Link from 'next/link'
+import { takeReturnTo } from '@/lib/return-to'
 
 const inputClass =
   'w-full border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-sky-500'
@@ -26,7 +27,7 @@ export default function LoginPage() {
       const body = await res.json().catch(() => ({}))
       if (res.ok && body.id) {
         localStorage.setItem('ftUserId', body.id)
-        window.location.assign('/booking')
+        window.location.assign(takeReturnTo())
         return
       }
       setApiError(body.error ?? `エラーが発生しました (${res.status})`)

@@ -22,14 +22,17 @@ export async function GET(req: NextRequest) {
   const userId = req.nextUrl.searchParams.get('userId')
   if (!userId) return NextResponse.json({ error: 'userId is required' }, { status: 400 })
 
-  const [{ data: orders }, { data: myRequests }] = await Promise.all([
+  const [{ data: orders }, { data: myRequests }, { data: claims }] = await Promise.all([
     supabaseAdmin
       .from('ft_ticket_orders')
       .select('id, created_at')
       .eq('user_id', userId)
       .eq('status', 'paid'),
     supabaseAdmin.from('ft_requests').select('id').eq('user_id', userId),
+    // 無料チケットのキャンペーンで受け取ったもの
+    supabaseAdmin.from('ft_campaign_claims').select('coupon_id').eq('user_id', userId),
   ])
+  const claimedCouponIds = (claims ?? []).map((c) => c.coupon_id as string | null).filter((id): id is string => !!id)
   const orderIds = (orders ?? []).map((o) => o.id)
   const requestIds = (myRequests ?? []).map((r) => r.id)
 
@@ -49,6 +52,13 @@ export async function GET(req: NextRequest) {
       .from('ft_coupons')
       .select(COUPON_SELECT)
       .in('ticket_order_id', orderIds)
+    for (const c of (data ?? []) as unknown as CouponRow[]) couponMap.set(c.id, c)
+  }
+  if (claimedCouponIds.length > 0) {
+    const { data } = await supabaseAdmin
+      .from('ft_coupons')
+      .select(COUPON_SELECT)
+      .in('id', claimedCouponIds)
     for (const c of (data ?? []) as unknown as CouponRow[]) couponMap.set(c.id, c)
   }
   if (usedCouponIds.length > 0) {
