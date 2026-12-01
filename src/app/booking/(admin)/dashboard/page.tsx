@@ -86,6 +86,28 @@ function ymd(d: Date): string {
 
 const unitOf = (slug: string) => (slug === 'charter' ? '社' : '名')
 
+// 銀行振込の注文（振込待ち・入金確認済み・取り消し）
+interface TransferRow {
+  id: string
+  status: 'pending' | 'paid' | 'cancelled'
+  priceJpy: number
+  label: string
+  orderedAt: string
+  deadline: string | null
+  overdue: boolean
+  paidAt: string | null
+  userName: string
+  companyName: string | null
+  email: string | null
+  phone: string | null
+}
+
+// 日本時間の「12/8」表記
+function mdLabel(iso: string): string {
+  const d = new Date(new Date(iso).getTime() + 9 * 3600 * 1000)
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`
+}
+
 interface AdminListRow {
   id: string
   name: string
@@ -137,6 +159,8 @@ export default function DashboardPage() {
   const [adminList, setAdminList] = useState<AdminListRow[]>([])
 
   const [coupons, setCoupons] = useState<FtCoupon[]>([])
+  const [transfers, setTransfers] = useState<TransferRow[]>([])
+  const [transferBusy, setTransferBusy] = useState<string | null>(null)
   const [couponDesc, setCouponDesc] = useState('')
   const [couponUses, setCouponUses] = useState(10)
   const [hideUsedUp, setHideUsedUp] = useState(false)
@@ -166,6 +190,10 @@ export default function DashboardPage() {
         headers: { Authorization: `Bearer ${pw}` },
       })
       if (cRes.ok) setCoupons(await cRes.json())
+      const tRes = await fetch('/api/admin/ft/transfers', {
+        headers: { Authorization: `Bearer ${pw}` },
+      })
+      if (tRes.ok) setTransfers(await tRes.json())
     }
     return res.ok
   }, [])
@@ -510,6 +538,33 @@ export default function DashboardPage() {
       setCouponDesc('')
     }
     fetchRows(password)
+  }
+
+  // 銀行振込の注文: 入金確認済みにする（チケット発行）／取り消す
+  const handleTransfer = async (row: TransferRow, action: 'confirm' | 'cancel') => {
+    if (!password) return
+    const who = `${row.userName} 様${row.companyName ? `（${row.companyName}）` : ''}`
+    const message =
+      action === 'confirm'
+        ? `${who} の「${row.label}」${row.priceJpy.toLocaleString()}円 を入金確認済みにします。よろしいですか？\n（チケットが発行され、購入者へメールが送られます。元に戻せません）`
+        : `${who} の「${row.label}」の注文を取り消します。よろしいですか？\n（購入者へ取り消しのメールが送られます）`
+    if (!confirm(message)) return
+    setTransferBusy(row.id)
+    setActionError(null)
+    const res = await fetch('/api/admin/ft/transfers', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${password}`,
+      },
+      body: JSON.stringify({ orderId: row.id, action }),
+    })
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({}))
+      setActionError(body.error ?? `エラーが発生しました (${res.status})`)
+    }
+    await fetchRows(password)
+    setTransferBusy(null)
   }
 
   const toggleCoupon = async (coupon: FtCoupon) => {
@@ -891,6 +946,101 @@ export default function DashboardPage() {
             </ul>
           </div>
         )}
+
+        {/* 銀行振込の注文（会社の口座への入金を確認してチケットを発行する） */}
+        <h2 className="text-xl font-bold text-gray-800 mb-1">
+          🏦 振込待ちの注文
+          {transfers.filter((t) => t.status === 'pending').length > 0 && (
+            <span className="ml-2 text-sm bg-amber-100 text-amber-800 px-2 py-0.5 rounded-full align-middle">
+              {transfers.filter((t) => t.status === 'pending').length}件
+            </span>
+          )}
+        </h2>
+        <p className="text-sm text-gray-500 mb-3">
+          口座への入金（振込名義・金額）を確認したら「入金確認済み」を押してください。チケットが発行され、購入者へメールで届きます。
+        </p>
+        <div className="space-y-3 mb-10">
+          {transfers
+            .filter((t) => t.status === 'pending')
+            .map((t) => (
+              <div
+                key={t.id}
+                className={`bg-white rounded-xl border p-4 ${t.overdue ? 'border-red-300' : 'border-amber-300'}`}
+              >
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-bold text-gray-800">
+                      {t.userName} 様
+                      {t.companyName && (
+                        <span className="font-normal text-gray-600">（{t.companyName}）</span>
+                      )}
+                    </p>
+                    <p className="text-sm text-gray-700 mt-1">
+                      {t.label}・
+                      <span className="font-bold text-sky-700">{t.priceJpy.toLocaleString()}円</span>
+                    </p>
+                    <p className="text-xs text-gray-500 mt-1">
+                      注文日 {mdLabel(t.orderedAt)}
+                      {t.deadline && <>・振込期限 {mdLabel(t.deadline)}</>}
+                      {t.overdue && (
+                        <span className="ml-2 text-red-600 font-semibold">期限を過ぎています</span>
+                      )}
+                    </p>
+                    <p className="text-xs text-gray-500 break-all">
+                      {t.email}
+                      {t.phone && <>・{t.phone}</>}
+                    </p>
+                  </div>
+                  <div className="flex flex-col gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={transferBusy !== null}
+                      onClick={() => handleTransfer(t, 'confirm')}
+                      className="bg-green-600 text-white text-sm font-semibold px-4 py-2 rounded-lg hover:bg-green-700 disabled:opacity-50"
+                    >
+                      {transferBusy === t.id ? '処理中...' : '入金確認済み（チケット発行）'}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={transferBusy !== null}
+                      onClick={() => handleTransfer(t, 'cancel')}
+                      className="text-red-600 border border-red-200 text-sm px-4 py-1.5 rounded-lg hover:bg-red-50 disabled:opacity-50"
+                    >
+                      注文を取り消す
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          {transfers.filter((t) => t.status === 'pending').length === 0 && (
+            <p className="text-center text-gray-500 py-4 bg-white rounded-xl border border-dashed border-gray-300">
+              振込待ちの注文はありません
+            </p>
+          )}
+          {transfers.some((t) => t.status !== 'pending') && (
+            <details className="text-sm text-gray-600">
+              <summary className="cursor-pointer hover:text-gray-800">
+                直近30日に処理した振込の注文（{transfers.filter((t) => t.status !== 'pending').length}件）
+              </summary>
+              <ul className="mt-2 space-y-1">
+                {transfers
+                  .filter((t) => t.status !== 'pending')
+                  .map((t) => (
+                    <li key={t.id} className="bg-white border border-gray-200 rounded-lg px-3 py-2">
+                      <span
+                        className={`font-semibold ${t.status === 'paid' ? 'text-green-700' : 'text-red-600'}`}
+                      >
+                        {t.status === 'paid' ? '入金確認済み' : '取り消し'}
+                      </span>
+                      ・{t.userName} 様・{t.label}・{t.priceJpy.toLocaleString()}円・注文日{' '}
+                      {mdLabel(t.orderedAt)}
+                      {t.paidAt && <>・入金確認 {mdLabel(t.paidAt)}</>}
+                    </li>
+                  ))}
+              </ul>
+            </details>
+          )}
+        </div>
 
         {/* 予約一覧（申込内容の詳細つき） */}
         <h2 className="text-xl font-bold text-gray-800 mb-1">予約一覧</h2>

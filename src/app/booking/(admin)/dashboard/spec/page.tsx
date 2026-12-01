@@ -100,8 +100,9 @@ const DB_TABLES: { name: string; desc: string; cols: [string, string][] }[] = [
     name: 'ft_ticket_orders / ft_ticket_order_items',
     desc: 'ショップ注文（チケット・講座）',
     cols: [
-      ['price_jpy / status', '金額・pending（振込待ち等）/ paid'],
-      ['payment_method', 'card（Stripe）/ bank_transfer（銀行振込）'],
+      ['price_jpy / status', '金額・pending（支払い待ち・振込待ち）/ paid / cancelled（振込の注文の取り消し）'],
+      ['payment_method', 'card（Stripe）/ bank_transfer（会社の口座へ直接振込・Stripe は通さない）'],
+      ['transfer_deadline / paid_at', '振込期限（注文から7日）・支払い済みになった日時'],
       ['shop_product_id / course_item_id', '購入対象（利用券 or 講座）'],
     ],
   },
@@ -160,7 +161,8 @@ const APIS: [string, string, string, string][] = [
   ['GET', '/api/ft/course-items', '不要', '講座料金マスタ'],
   ['GET', '/api/ft/shop/products', '不要', '利用券マスタ'],
   ['POST', '/api/ft/contact', '不要', 'お問い合わせ受付（info@ へ転送・受付メール自動返信・ハニーポット付き）'],
-  ['POST', '/api/ft/shop/checkout', '不要', 'ショップ購入（Stripe Checkout / 銀行振込）'],
+  ['POST', '/api/ft/shop/checkout', '不要', 'ショップ購入（カード=Stripe Checkout / 銀行振込=振込先を案内して振込待ち）'],
+  ['GET/POST', '/api/admin/ft/transfers', '管理者', '銀行振込の注文の一覧・入金確認済み（チケット発行）・取り消し'],
   ['GET', '/api/ft/shop/orders/[id]', '不要', '注文状況（購入完了画面用）'],
   ['POST', '/api/webhooks/stripe', 'Stripe署名', '決済完了→チケット発行（銀行振込は async_payment_succeeded）'],
   ['GET', '/api/ft/cron/reminders', 'CRON_SECRET', '毎朝9時JST: 前日リマインダー+期限切れ仮予約の整理'],
@@ -323,7 +325,7 @@ export default function SpecPage() {
                 ['フレームワーク', 'Next.js（App Router）+ React + TypeScript + Tailwind CSS'],
                 ['ホスティング', 'Vercel（GitHub の main ブランチへの push で自動デプロイ）'],
                 ['データベース', 'Supabase（PostgreSQL）。テーブルはすべて ft_ プレフィックス'],
-                ['決済', 'Stripe（カード決済・銀行振込 jp_bank_transfer / Webhook でチケット発行）'],
+                ['決済', 'カード: Stripe（Webhook でチケット発行）／銀行振込: 会社の口座（瀬戸信用金庫）へ直接振込・管理者が入金確認して発行（振込先は src/lib/bank.ts）'],
                 ['メール送信', 'Resend（送信元 noreply@flytribe.co.jp・DNS は GMO サーバー側で認証済み）'],
                 ['定時処理', 'Vercel Cron（毎朝9時JST → /api/ft/cron/reminders）'],
                 ['リポジトリ', 'github.com/becarter131/flytribe-booking'],
@@ -586,7 +588,8 @@ export default function SpecPage() {
 
           <h3 className={H3_CLS}>■ チケットの発行・管理</h3>
           <ul className="list-disc pl-5 text-sm text-gray-700 space-y-1 mb-2">
-            <li>通常はショップでの購入時に自動発行される（カード=即時、銀行振込=入金確認後）</li>
+            <li>通常はショップでの購入時に自動発行される（カード=即時、銀行振込=管理画面で「入金確認済み」を押したとき）</li>
+            <li>発行と同時に、購入者へチケットコードのメール、管理者へ購入の通知が送られる</li>
             <li>手動発行（特典・補償など）は管理画面のチケット管理から。用途をメモ欄に必ず記載する</li>
             <li>不要になったチケットは無効化できる。残回数0のチケットは表示切替で非表示にできる</li>
           </ul>
@@ -632,7 +635,7 @@ export default function SpecPage() {
             <li>Supabase 有料プラン化（無料枠は放置で自動停止するため）</li>
             <li>サービス詳細ページの【仮】項目（敷地・入場方法・設備）の正式文面への差し替え</li>
             <li>貸切セット券の自主管理規則の正式文面への差し替え（現在は仮文面）</li>
-            <li>銀行振込フローの実決済テスト（現在未テスト）</li>
+            <li>銀行振込は会社の口座への直接振込（2026-12-01〜）。入金は口座で確認し、管理画面の「振込待ちの注文」で入金確認済みにする</li>
             <li>テスト用チケット（01〜99）とテスト用アカウント・テスト予約の削除</li>
           </ul>
           <p className={P_CLS}>
@@ -647,6 +650,7 @@ export default function SpecPage() {
           <table className={TABLE_CLS}>
             <tbody>
               {[
+                ['2026-12-01', '銀行振込を Stripe 経由から会社の口座への直接振込に変更（Stripe の銀行振込は顧客登録なしでは使えず、一度も動いていなかった）。注文時に振込先・金額・期限（7日）を画面とメールで案内し、管理画面の「振込待ちの注文」で入金確認済みにするとチケットを発行。購入完了メール（購入者へチケットコード・管理者へ購入通知）を追加（カード決済にも適用）。注文の状態に cancelled を追加'],
                 ['2026-07-12', '大幅拡張: ログイン認証・ショップ（利用券/講座・銀行振込）・チケット制予約・管理者承認確定・8桁コード・受付停止の一括化'],
                 ['2026-07-13', 'メール通知の本稼働（Resend・noreply@flytribe.co.jp）'],
                 ['2026-07-18', '管理者アカウントを招待コード制の個別ログインへ刷新'],

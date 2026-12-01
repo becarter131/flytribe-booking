@@ -5,14 +5,23 @@ import Link from 'next/link'
 import { useParams } from 'next/navigation'
 
 interface OrderInfo {
-  status: 'pending' | 'paid'
+  status: 'pending' | 'paid' | 'cancelled'
   priceJpy: number
   paymentMethod: 'card' | 'bank_transfer'
   itemLabel: string | null
   ticketCodes: string[]
+  transferDeadline: string | null
+  bank: { bank: string; branch: string; type: string; number: string; holder: string } | null
 }
 
-// 決済完了ページ: チケットコードの発行を待って表示する（セットは枚数分のコード）
+// 日本時間の「2026年12月8日」表記
+function dateLabel(iso: string): string {
+  const d = new Date(new Date(iso).getTime() + 9 * 3600 * 1000)
+  return `${d.getUTCFullYear()}年${d.getUTCMonth() + 1}月${d.getUTCDate()}日`
+}
+
+// 決済完了ページ: チケットコードの発行を待って表示する（セットは枚数分のコード）。
+// 銀行振込の注文では、振込先・金額・期限を案内する（メールのリンクからも開ける）
 export default function ShopSuccessPage() {
   const { orderId } = useParams<{ locale: string; orderId: string }>()
   const [order, setOrder] = useState<OrderInfo | null>(null)
@@ -138,13 +147,44 @@ export default function ShopSuccessPage() {
               銀行振込でのご購入を受け付けました
             </h1>
             <p className="text-sm text-gray-600 mb-4 text-left">
-              お振込先の口座情報は、決済画面およびご登録のメールアドレス宛にご案内しています。
-              ご入金の確認後（通常1〜3営業日）にチケットコードを発行し、
-              「マイチケット」に表示されます。
+              下記の口座へお振込みをお願いします。同じ内容をご登録のメールアドレスにもお送りしています。
             </p>
-            <p className="text-xs text-gray-500 mb-6">
-              ※ ご案内した金額と同額をお振込みください。入金確認まで今しばらくお待ちください。
-            </p>
+            <dl className="text-left text-sm border border-sky-200 rounded-xl overflow-hidden mb-3">
+              {[
+                ['商品', order.itemLabel ?? 'チケット'],
+                ['お振込金額', `${order.priceJpy.toLocaleString()}円（税込）`],
+                ['お振込期限', order.transferDeadline ? dateLabel(order.transferDeadline) : '—'],
+              ].map(([k, v]) => (
+                <div key={k} className="flex border-b border-sky-100 last:border-b-0">
+                  <dt className="w-28 shrink-0 bg-sky-50 text-gray-600 px-3 py-2">{k}</dt>
+                  <dd className="px-3 py-2 font-semibold text-gray-800">{v}</dd>
+                </div>
+              ))}
+            </dl>
+            {order.bank && (
+              <dl className="text-left text-sm border border-gray-200 rounded-xl overflow-hidden mb-4">
+                {[
+                  ['金融機関', order.bank.bank],
+                  ['支店', order.bank.branch],
+                  ['口座種別', order.bank.type],
+                  ['口座番号', order.bank.number],
+                  ['口座名義', order.bank.holder],
+                ].map(([k, v]) => (
+                  <div key={k} className="flex border-b border-gray-100 last:border-b-0">
+                    <dt className="w-28 shrink-0 bg-gray-50 text-gray-600 px-3 py-2">{k}</dt>
+                    <dd className="px-3 py-2 font-semibold text-gray-800">{v}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
+            <ul className="text-xs text-gray-500 mb-6 text-left list-disc pl-4 space-y-1">
+              <li>お振込名義は、ご登録のお名前または法人名でお願いします。</li>
+              <li>振込手数料はお客様のご負担でお願いします。</li>
+              <li>
+                ご入金の確認後（通常1〜3営業日）にチケットコードを発行し、メールでお知らせします。「マイチケット」にも表示されます。
+              </li>
+              <li>期限までにご入金を確認できない場合、ご注文を取り消すことがあります。</li>
+            </ul>
             <div className="flex flex-col gap-2">
               <Link
                 href="/booking/tickets"
@@ -154,6 +194,26 @@ export default function ShopSuccessPage() {
               </Link>
               <Link href="/booking" className="text-sm text-gray-500 hover:text-sky-700 py-1">
                 トップに戻る
+              </Link>
+            </div>
+          </>
+        ) : order.status === 'cancelled' ? (
+          <>
+            <p className="text-5xl mb-4">🚫</p>
+            <h1 className="text-xl font-bold text-gray-800 mb-2">このご注文は取り消されました</h1>
+            <p className="text-sm text-gray-600 mb-6 text-left">
+              すでにお振込み済みの場合は、お手数ですがお問い合わせフォームからご連絡ください。
+              あらためてご購入いただく場合は、ショップからご注文ください。
+            </p>
+            <div className="flex flex-col gap-2">
+              <Link
+                href="/booking/shop"
+                className="inline-block bg-sky-600 text-white font-semibold px-6 py-3 rounded-lg hover:bg-sky-700"
+              >
+                ショップへ
+              </Link>
+              <Link href="/booking/contact" className="text-sm text-gray-500 hover:text-sky-700 py-1">
+                お問い合わせ
               </Link>
             </div>
           </>

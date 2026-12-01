@@ -493,7 +493,7 @@ export default function ShopPage() {
               </button>
             </div>
             <p className="text-xs text-gray-500 mt-3">
-              銀行振込の場合、専用の振込先口座をご案内します。
+              銀行振込の場合、次の画面とメールで振込先口座をご案内します（お振込期限は7日以内・振込手数料はお客様のご負担）。
               ご入金の確認後（通常1〜3営業日）にチケットコードを発行します。
             </p>
             <button
