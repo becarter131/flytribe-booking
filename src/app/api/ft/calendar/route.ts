@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
 import { applyCrossBlock, computeOwnState, type FtDateState } from '@/lib/ft'
-import { sessionsBetween } from '@/lib/sessions'
+import { partCounts, sessionsBetween } from '@/lib/sessions'
 
 // 指定月について、全利用区分の日付状態をまとめて返す。
 // どれかの区分で「確定」した日は、他の区分では occupied（埋まり）になる。
@@ -32,7 +32,13 @@ export async function GET(req: NextRequest) {
       .lt('date', end),
     sessionsBetween(start, end),
   ])
-  const sessions = Object.fromEntries(sessionList.map((s) => [s.date, s]))
+  const perPart = await partCounts(sessionList.filter((s) => s.parts.length > 0).map((s) => s.date))
+  const sessions = Object.fromEntries(
+    sessionList.map((s) => [
+      s.date,
+      { ...s, parts: s.parts.map((p) => ({ ...p, count: perPart.get(p.id) ?? 0 })) },
+    ])
+  )
 
   const counts = new Map<string, number>() // `${activityId}|${date}` -> 人数
   for (const r of requests ?? []) {

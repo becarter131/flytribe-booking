@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
 import { applyCrossBlock, computeOwnState } from '@/lib/ft'
 import { mailBody, notifyAdmins, sendMail } from '@/lib/notify'
-import { SESSION_SLUG, sessionLines, sessionOn } from '@/lib/sessions'
+import { partCounts, SESSION_SLUG, sessionLines, sessionOn } from '@/lib/sessions'
 
 const schema = z.object({
   activitySlug: z.string().min(1).max(30),
@@ -13,6 +13,7 @@ const schema = z.object({
   partySize: z.number().int().min(1).max(30),
   couponCodes: z.array(z.string().min(1).max(30)).max(30).optional(), // 人数分のチケットコード
   couponCode: z.string().max(30).optional(), // 旧形式（互換用）
+  partIds: z.array(z.uuid()).max(3).optional(), // 訓練会: 参加する部（部のある開催日は必須）
 })
 
 // 予約リクエストを登録する（他区分で確定済みの日は不可）
@@ -22,6 +23,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: '入力内容を確認してください' }, { status: 400 })
   }
   const { activitySlug, userId, date, partySize, couponCodes, couponCode } = parsed.data
+  const chosenPartIds = [...new Set(parsed.data.partIds ?? [])]
 
   // チケットコードは全区分で必須（人数分）。大文字小文字は区別しない
   const codes = (couponCodes ?? (couponCode ? [couponCode] : []))
@@ -78,6 +80,24 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     )
   }
+  // 部（午前の部・午後の部など）がある開催日は、参加する部を選んでもらう
+  const sessionParts = activity.slug === SESSION_SLUG && session ? session.parts : []
+  if (sessionParts.length > 0) {
+    if (chosenPartIds.length === 0) {
+      return NextResponse.json({ error: '参加する部を選んでください' }, { status: 400 })
+    }
+    if (chosenPartIds.some((id) => !sessionParts.some((p) => p.id === id))) {
+      return NextResponse.json(
+        { error: '開催内容が変更されました。画面を読み込み直してからお申し込みください' },
+        { status: 400 }
+      )
+    }
+  } else if (chosenPartIds.length > 0) {
+    return NextResponse.json(
+      { error: '開催内容が変更されました。画面を読み込み直してからお申し込みください' },
+      { status: 400 }
+    )
+  }
   // 訓練会の最低催行人数・定員は、開催日ごとの設定を使う
   const minParticipants: number =
     activity.slug === SESSION_SLUG && session ? session.minParticipants : activity.min_participants
@@ -130,7 +150,20 @@ export async function POST(req: NextRequest) {
 
   const current = countOf(activity.id)
   const unit = activity.slug === 'charter' ? '社' : '名'
-  if (maxParticipants && current + partySize > maxParticipants) {
+  if (sessionParts.length > 0) {
+    // 部がある開催日は、部ごとの定員で確かめる
+    const counts = await partCounts([date])
+    for (const p of sessionParts) {
+      if (!chosenPartIds.includes(p.id)) continue
+      const used = counts.get(p.id) ?? 0
+      if (used + partySize > p.capacity) {
+        return NextResponse.json(
+          { error: `「${p.name}」の残り枠は ${Math.max(0, p.capacity - used)} 名です` },
+          { status: 400 }
+        )
+      }
+    }
+  } else if (maxParticipants && current + partySize > maxParticipants) {
     return NextResponse.json(
       { error: `この日の残り枠は ${Math.max(0, maxParticipants - current)} ${unit}です` },
       { status: 400 }
@@ -175,6 +208,8 @@ export async function POST(req: NextRequest) {
       date,
       user_id: userId,
       party_size: partySize,
+      // 登録順に並べて保存する
+      part_ids: sessionParts.filter((p) => chosenPartIds.includes(p.id)).map((p) => p.id),
     })
     .select('id')
     .single()
@@ -213,7 +248,7 @@ export async function POST(req: NextRequest) {
         '',
         `日付: ${date}`,
         `利用区分: ${activity.name}`,
-        ...(activity.slug === SESSION_SLUG && session ? sessionLines(session) : []),
+        ...(activity.slug === SESSION_SLUG && session ? sessionLines(session, chosenPartIds) : []),
         `人数: ${unitLabel}`,
         '',
         '現時点では仮予約です。管理者の承認により予約が確定した際は、あらためてご連絡します。',
@@ -227,7 +262,7 @@ export async function POST(req: NextRequest) {
       '',
       `日付: ${date}`,
       `利用区分: ${activity.name}`,
-      ...(activity.slug === SESSION_SLUG && session ? sessionLines(session) : []),
+      ...(activity.slug === SESSION_SLUG && session ? sessionLines(session, chosenPartIds) : []),
       `申込者: ${user?.name ?? '不明'}（${user?.email ?? '-'} / ${user?.phone ?? '-'}）`,
       `人数: ${unitLabel}`,
       `この日の合計: ${current + partySize}${unit}（確定の目安: ${minParticipants}${unit}〜）`,

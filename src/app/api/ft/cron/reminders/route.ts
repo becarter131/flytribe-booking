@@ -36,7 +36,7 @@ export async function GET(req: NextRequest) {
 
     const { data: reqs } = await supabaseAdmin
       .from('ft_requests')
-      .select('party_size, user:ft_users(name, email)')
+      .select('party_size, part_ids, user:ft_users(name, email)')
       .eq('activity_id', d.activity_id)
       .eq('date', tomorrow)
       .eq('status', 'active')
@@ -53,7 +53,7 @@ export async function GET(req: NextRequest) {
           `${user.name} 様`,
           '',
           `明日 ${tomorrow} の ${activityName}（${r.party_size}${unit}）のご予約についてご案内します。`,
-          ...(session ? ['', ...sessionLines(session), ''] : []),
+          ...(session ? ['', ...sessionLines(session, r.part_ids as string[] | null), ''] : []),
           '当日は気をつけてお越しください。ご利用をお待ちしております。',
         ])
       )

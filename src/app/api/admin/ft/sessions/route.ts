@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireAdmin } from '@/lib/admin-auth'
 import { computeOwnState } from '@/lib/ft'
-import { SESSION_SLUG, sessionsBetween } from '@/lib/sessions'
+import { MAX_PARTS, partCounts, SESSION_SLUG, sessionsBetween } from '@/lib/sessions'
 
 // 訓練会の開催日の管理（管理者用）。
 // 登録した日だけ訓練会の参加申込を受け付け、その日は貸切の予約を受け付けない
@@ -53,8 +53,14 @@ export async function GET(req: NextRequest) {
   const counts = new Map<string, number>()
   for (const r of requests ?? []) counts.set(r.date, (counts.get(r.date) ?? 0) + r.party_size)
 
+  const perPart = await partCounts(sessions.filter((s) => s.parts.length > 0).map((s) => s.date))
+
   return NextResponse.json({
-    sessions: sessions.map((s) => ({ ...s, count: counts.get(s.date) ?? 0 })),
+    sessions: sessions.map((s) => ({
+      ...s,
+      count: counts.get(s.date) ?? 0,
+      parts: s.parts.map((p) => ({ ...p, count: perPart.get(p.id) ?? 0 })),
+    })),
     // 新しく登録するときの初期値
     defaults: {
       minParticipants: activity?.min_participants ?? 1,
@@ -68,6 +74,18 @@ const time = z
   .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
   .nullable()
   .optional()
+const partSchema = z
+  .object({
+    id: z.uuid().optional(), // 指定すると既存の部を変更
+    name: z.string().trim().min(1).max(20),
+    startTime: time,
+    endTime: time,
+    target: z.string().trim().max(80).nullable().optional(),
+    capacity: z.number().int().min(1).max(200),
+  })
+  .refine((v) => !v.startTime || !v.endTime || v.startTime < v.endTime, {
+    message: '部の終了時刻は開始時刻より後にしてください',
+  })
 const saveSchema = z
   .object({
     id: z.uuid().optional(), // 指定すると更新
@@ -77,9 +95,19 @@ const saveSchema = z
     endTime: time,
     description: z.string().trim().max(1000).nullable().optional(),
     minParticipants: z.number().int().min(1).max(200),
-    maxParticipants: z.number().int().min(1).max(200),
+    maxParticipants: z.number().int().min(1).max(600),
+    // 部（午前の部・午後の部など）。省略・空なら部なし
+    parts: z.array(partSchema).max(MAX_PARTS).optional().default([]),
   })
-  .refine((v) => v.maxParticipants >= v.minParticipants, { message: '定員は最低催行人数以上にしてください' })
+  .transform((v) =>
+    // 部がある開催日の定員は、部の定員の合計にする
+    v.parts.length > 0
+      ? { ...v, maxParticipants: v.parts.reduce((sum, p) => sum + p.capacity, 0) }
+      : v
+  )
+  .refine((v) => v.maxParticipants >= v.minParticipants, {
+    message: '定員（部がある場合は部の定員の合計）は最低催行人数以上にしてください',
+  })
   .refine((v) => !v.startTime || !v.endTime || v.startTime < v.endTime, {
     message: '終了時刻は開始時刻より後にしてください',
   })
@@ -116,9 +144,43 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       )
     }
-    if (meetup && v.maxParticipants < meetup.count) {
+    if (meetup && v.parts.length === 0 && v.maxParticipants < meetup.count) {
       return NextResponse.json(
         { error: `すでに ${meetup.count}名 の申込があるため、定員をそれより少なくできません` },
+        { status: 400 }
+      )
+    }
+    // 部の変更: 申込のある部は消せない・定員を申込数より少なくできない
+    const { data: currentParts } = await supabaseAdmin
+      .from('ft_session_parts')
+      .select('id, name')
+      .eq('session_id', v.id)
+    const perPart = await partCounts([v.date])
+    for (const p of currentParts ?? []) {
+      const next = v.parts.find((n) => n.id === p.id)
+      const used = perPart.get(p.id) ?? 0
+      if (!next && used > 0) {
+        return NextResponse.json(
+          { error: `「${p.name}」には ${used}名 の申込があるため、削除できません` },
+          { status: 400 }
+        )
+      }
+      if (next && next.capacity < used) {
+        return NextResponse.json(
+          { error: `「${p.name}」には ${used}名 の申込があるため、定員をそれより少なくできません` },
+          { status: 400 }
+        )
+      }
+    }
+    if (v.parts.some((n) => n.id && !(currentParts ?? []).some((p) => p.id === n.id))) {
+      return NextResponse.json({ error: '部の情報が古くなっています。画面を更新してください' }, { status: 400 })
+    }
+    // 部のない開催日に申込が入ったあとは、部を追加できない（どの部の申込か分からなくなるため）
+    if ((currentParts ?? []).length === 0 && v.parts.length > 0 && meetup && meetup.count > 0) {
+      return NextResponse.json(
+        {
+          error: `すでに ${meetup.count}名 の申込があるため、あとから部を追加できません。予約一覧で受付停止にしてから登録し直してください`,
+        },
         { status: 400 }
       )
     }
@@ -152,14 +214,50 @@ export async function POST(req: NextRequest) {
     min_participants: v.minParticipants,
     max_participants: v.maxParticipants,
   }
-  const { error } = v.id
-    ? await supabaseAdmin.from('ft_sessions').update(row).eq('id', v.id)
-    : await supabaseAdmin.from('ft_sessions').insert(row)
-  if (error) {
+  const { data: saved, error } = v.id
+    ? await supabaseAdmin.from('ft_sessions').update(row).eq('id', v.id).select('id').single()
+    : await supabaseAdmin.from('ft_sessions').insert(row).select('id').single()
+  if (error || !saved) {
     return NextResponse.json(
-      { error: error.code === '23505' ? 'この日はすでに開催日として登録されています' : error.message },
+      {
+        error:
+          error?.code === '23505'
+            ? 'この日はすでに開催日として登録されています'
+            : (error?.message ?? '保存に失敗しました'),
+      },
       { status: 400 }
     )
+  }
+
+  // 部を保存する: 無くなった部を消し、既存の部を更新し、新しい部を足す
+  const keepIds = v.parts.filter((p) => p.id).map((p) => p.id as string)
+  const { data: existing } = await supabaseAdmin
+    .from('ft_session_parts')
+    .select('id')
+    .eq('session_id', saved.id)
+  const removeIds = (existing ?? []).map((p) => p.id as string).filter((id) => !keepIds.includes(id))
+  if (removeIds.length > 0) {
+    await supabaseAdmin.from('ft_session_parts').delete().in('id', removeIds)
+  }
+  for (const [i, p] of v.parts.entries()) {
+    const partRow = {
+      session_id: saved.id,
+      sort: i,
+      name: p.name,
+      start_time: p.startTime || null,
+      end_time: p.endTime || null,
+      target: p.target || null,
+      capacity: p.capacity,
+    }
+    const { error: partError } = p.id
+      ? await supabaseAdmin.from('ft_session_parts').update(partRow).eq('id', p.id)
+      : await supabaseAdmin.from('ft_session_parts').insert(partRow)
+    if (partError) {
+      return NextResponse.json(
+        { error: `開催日は保存しましたが、「${p.name}」の保存に失敗しました。もう一度保存してください（${partError.message}）` },
+        { status: 500 }
+      )
+    }
   }
   return NextResponse.json({ ok: true }, { status: v.id ? 200 : 201 })
 }

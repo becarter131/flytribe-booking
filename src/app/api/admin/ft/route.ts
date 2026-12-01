@@ -5,7 +5,15 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireAdmin } from '@/lib/admin-auth'
 import { computeOwnState } from '@/lib/ft'
 import { mailBody, notifyAdmins, sendMail } from '@/lib/notify'
-import { SESSION_SLUG, sessionLines, sessionOn, sessionsBetween, sessionTime } from '@/lib/sessions'
+import {
+  partCounts,
+  partNames,
+  SESSION_SLUG,
+  sessionLines,
+  sessionOn,
+  sessionsBetween,
+  sessionTime,
+} from '@/lib/sessions'
 
 // 予約リクエストのある日付の一覧（管理者用）
 export async function GET(req: NextRequest) {
@@ -18,7 +26,7 @@ export async function GET(req: NextRequest) {
     supabaseAdmin
       .from('ft_requests')
       .select(
-        'id, activity_id, date, party_size, status, created_at, user:ft_users(name, email, phone), coupons:ft_request_coupons(uses, coupon:ft_coupons(code))'
+        'id, activity_id, date, party_size, status, created_at, part_ids, user:ft_users(name, email, phone), coupons:ft_request_coupons(uses, coupon:ft_coupons(code))'
       )
       .gte('date', today),
     supabaseAdmin
@@ -28,6 +36,7 @@ export async function GET(req: NextRequest) {
     sessionsBetween(today),
   ])
   const sessionByDate = new Map(sessionList.map((s) => [s.date, s]))
+  const perPart = await partCounts(sessionList.filter((s) => s.parts.length > 0).map((s) => s.date))
 
   const operator = new Map<string, 'none' | 'approved' | 'rejected'>()
   for (const d of dates ?? []) operator.set(`${d.activity_id}|${d.date}`, d.operator_status)
@@ -38,7 +47,7 @@ export async function GET(req: NextRequest) {
   const keys = new Set<string>()
   const details = new Map<
     string,
-    { userName: string | null; userEmail: string | null; userPhone: string | null; partySize: number; couponCodes: string[]; createdAt: string; status: string }[]
+    { userName: string | null; userEmail: string | null; userPhone: string | null; partySize: number; couponCodes: string[]; createdAt: string; status: string; parts: string[] }[]
   >()
   for (const r of requests ?? []) {
     if (r.status === 'cancelled') continue
@@ -62,6 +71,8 @@ export async function GET(req: NextRequest) {
         .map((c) => (c.uses > 1 ? `${c.coupon!.code}×${c.uses}` : c.coupon!.code)),
       createdAt: r.created_at,
       status: r.status,
+      // 訓練会: 参加する部の名前
+      parts: partNames(sessionByDate.get(r.date), r.part_ids as string[] | null),
     })
     details.set(key, list)
   }
@@ -84,6 +95,12 @@ export async function GET(req: NextRequest) {
       minParticipants,
       theme: session?.theme ?? null,
       sessionTime: session ? sessionTime(session) : null,
+      // 部ごとの申込人数（当日の準備用）
+      parts: (session?.parts ?? []).map((p) => ({
+        name: p.name,
+        count: perPart.get(p.id) ?? 0,
+        capacity: p.capacity,
+      })),
       state: computeOwnState(count, minParticipants, operator.get(key) ?? 'none'),
       requests: (details.get(key) ?? []).sort((a, b) =>
         a.createdAt.localeCompare(b.createdAt)
@@ -178,7 +195,7 @@ export async function PATCH(req: NextRequest) {
     // その日の申込者全員へ確定メールを送る
     const { data: confirmed } = await supabaseAdmin
       .from('ft_requests')
-      .select('party_size, user:ft_users(name, email)')
+      .select('party_size, part_ids, user:ft_users(name, email)')
       .eq('activity_id', activityId)
       .eq('date', date)
       .eq('status', 'active')
@@ -194,7 +211,9 @@ export async function PATCH(req: NextRequest) {
           `${user.name} 様`,
           '',
           `${date} の ${activityName} のご予約が確定しました。`,
-          ...themeLines,
+          ...(confirmedSession
+            ? ['', ...sessionLines(confirmedSession, r.part_ids as string[] | null)]
+            : []),
           '',
           '当日のご利用をお待ちしております。',
         ])

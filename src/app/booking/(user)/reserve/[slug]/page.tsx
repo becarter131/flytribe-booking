@@ -28,12 +28,24 @@ interface SessionInfo {
   description: string | null
   minParticipants: number
   maxParticipants: number
+  parts: PartInfo[]
+}
+// 開催日の中の「部」（午前の部・午後の部など）。部があるときは、申込で参加する部を選ぶ
+interface PartInfo {
+  id: string
+  name: string
+  startTime: string | null
+  endTime: string | null
+  target: string | null
+  capacity: number
+  count: number
 }
 
 interface MyRequest {
   id: string
   date: string
   theme?: string | null
+  parts?: string[]
   partySize: number
   status: 'active' | 'cancelled' | 'rejected'
   confirmed: boolean
@@ -78,6 +90,8 @@ export default function ReserveCalendarPage() {
   const [popup, setPopup] = useState<string | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [partySize, setPartySize] = useState(1)
+  // 訓練会: 参加する部
+  const [partIds, setPartIds] = useState<string[]>([])
   // 人数分のチケットコード（人数変更で入力欄の数が変わる）
   const [couponCodes, setCouponCodes] = useState<string[]>([''])
   const [submitting, setSubmitting] = useState(false)
@@ -143,6 +157,10 @@ export default function ReserveCalendarPage() {
       router.push('/booking/login')
       return
     }
+    if (isSession && (sessions[selected]?.parts.length ?? 0) > 0 && partIds.length === 0) {
+      setApiError('参加する部を選んでください')
+      return
+    }
     const codes = couponCodes.map((c) => c.trim())
     if (codes.length !== partySize || codes.some((c) => !c)) {
       setApiError(
@@ -171,6 +189,7 @@ export default function ReserveCalendarPage() {
           date: selected,
           partySize,
           couponCodes: codes,
+          ...(partIds.length > 0 ? { partIds } : {}),
         }),
       })
       const body = await res.json().catch(() => ({}))
@@ -186,6 +205,7 @@ export default function ReserveCalendarPage() {
                   : '管理者が承認すると確定します')
         )
         setSelected(null)
+        setPartIds([])
         setCouponCodes(Array.from({ length: partySize }, () => ''))
         fetchMonth()
         fetchMine()
@@ -225,13 +245,38 @@ export default function ReserveCalendarPage() {
   const selectedSession = isSession && selected ? sessions[selected] : undefined
   const popupSession = popup ? sessions[popup] : undefined
   const popupCount = popup ? (days[popup]?.[slug]?.count ?? 0) : 0
-  const popupFull = popupSession ? popupCount >= popupSession.maxParticipants : false
+  const isFull = (session: SessionInfo, count: number) =>
+    session.parts.length > 0
+      ? session.parts.every((p) => p.count >= p.capacity)
+      : count >= session.maxParticipants
+  const popupFull = popupSession ? isFull(popupSession, popupCount) : false
   const timeOf = (s: SessionInfo) =>
     s.startTime || s.endTime ? `${s.startTime ?? ''}〜${s.endTime ?? ''}` : null
   // 人数の選択肢の上限（訓練会は残り枠まで）
+  const selectedParts = selectedSession ? selectedSession.parts.filter((p) => partIds.includes(p.id)) : []
   const maxParty = selectedSession
-    ? Math.max(1, selectedSession.maxParticipants - (days[selected!]?.[slug]?.count ?? 0))
+    ? Math.max(
+        1,
+        selectedSession.parts.length > 0
+          ? // 部がある回は、選んだ部の残り枠のうち少ないほうまで
+            Math.min(30, ...selectedParts.map((p) => p.capacity - p.count))
+          : selectedSession.maxParticipants - (days[selected!]?.[slug]?.count ?? 0)
+      )
     : (activity?.maxParticipants ?? 10)
+  // 部を選び直したとき、人数が残り枠を超えていたら残り枠に合わせる
+  const togglePart = (id: string) => {
+    if (!selectedSession) return
+    const next = partIds.includes(id) ? partIds.filter((p) => p !== id) : [...partIds, id]
+    setPartIds(next)
+    const limit = Math.max(
+      1,
+      Math.min(30, ...selectedSession.parts.filter((p) => next.includes(p.id)).map((p) => p.capacity - p.count))
+    )
+    if (partySize > limit) {
+      setPartySize(limit)
+      setCouponCodes((prev) => prev.slice(0, limit))
+    }
+  }
 
   const cells: (Date | null)[] = [
     ...Array.from({ length: leadingBlanks }, () => null),
@@ -354,7 +399,7 @@ export default function ReserveCalendarPage() {
               if (isSession) {
                 const session = sessions[key]
                 const open = !!session && clickable
-                const full = !!session && (info?.count ?? 0) >= session.maxParticipants
+                const full = !!session && isFull(session, info?.count ?? 0)
                 return (
                   <button
                     key={key}
@@ -387,7 +432,9 @@ export default function ReserveCalendarPage() {
                                 ? '埋'
                                 : full
                                   ? '満員'
-                                  : `${info?.count ?? 0}/${session.maxParticipants}`}
+                                  : session.parts.length > 0
+                                    ? `${info?.count ?? 0}名`
+                                    : `${info?.count ?? 0}/${session.maxParticipants}`}
                           </span>
                         )}
                       </>
@@ -449,6 +496,51 @@ export default function ReserveCalendarPage() {
               <span className="text-sky-700">{selected}</span>{' '}
               {selectedSession ? `「${selectedSession.theme}」に参加を申し込む` : 'で予約する'}
             </h2>
+            {selectedSession && selectedSession.parts.length > 0 && (
+              <div className="mb-3">
+                <p className="block text-sm text-gray-600 mb-1">
+                  参加する部（複数選べます。いくつ選んでもチケットは1名1枚です）
+                </p>
+                <div className="space-y-2">
+                  {selectedSession.parts.map((p) => {
+                    const left = p.capacity - p.count
+                    const checked = partIds.includes(p.id)
+                    return (
+                      <label
+                        key={p.id}
+                        className={`flex items-start gap-3 border rounded-lg px-3 py-2 ${
+                          left <= 0
+                            ? 'bg-gray-100 border-gray-200 text-gray-400 cursor-not-allowed'
+                            : checked
+                              ? 'bg-sky-50 border-sky-400 cursor-pointer'
+                              : 'border-gray-300 cursor-pointer hover:bg-sky-50'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          className="mt-1"
+                          checked={checked}
+                          disabled={left <= 0}
+                          onChange={() => togglePart(p.id)}
+                        />
+                        <span className="text-sm">
+                          <span className="font-semibold text-gray-800">{p.name}</span>
+                          {(p.startTime || p.endTime) && (
+                            <span className="ml-2 text-gray-600">
+                              {p.startTime ?? ''}〜{p.endTime ?? ''}
+                            </span>
+                          )}
+                          <span className="ml-2 text-xs text-gray-500">
+                            {left <= 0 ? '満員' : `残り ${left}名`}
+                          </span>
+                          {p.target && <span className="block text-xs text-gray-600 mt-0.5">{p.target}</span>}
+                        </span>
+                      </label>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
             <div className="mb-3">
               <label className="block text-sm text-gray-600 mb-1">
                 {slug === 'charter' ? '社数' : '人数'}
@@ -531,7 +623,8 @@ export default function ReserveCalendarPage() {
                 >
                   <span className="text-gray-700">
                     {r.date}
-                    {r.theme && `「${r.theme}」`} · {r.partySize}
+                    {r.theme && `「${r.theme}」`}
+                    {r.parts && r.parts.length > 0 && `（${r.parts.join('・')}）`} · {r.partySize}
                     {unit} ·{' '}
                     {r.confirmed
                       ? '予約確定済（キャンセル不可）'
@@ -573,7 +666,12 @@ export default function ReserveCalendarPage() {
             <dl className="text-sm border border-sky-200 rounded-xl overflow-hidden mt-4">
               {[
                 ['時間', timeOf(popupSession) ?? '後日ご案内します'],
-                ['申込状況', `${popupCount}名 / 定員 ${popupSession.maxParticipants}名`],
+                [
+                  '申込状況',
+                  popupSession.parts.length > 0
+                    ? `${popupCount}名`
+                    : `${popupCount}名 / 定員 ${popupSession.maxParticipants}名`,
+                ],
                 [
                   '開催の条件',
                   popupSession.minParticipants > 1
@@ -587,6 +685,31 @@ export default function ReserveCalendarPage() {
                 </div>
               ))}
             </dl>
+            {popupSession.parts.length > 0 && (
+              <div className="mt-4 space-y-2">
+                <p className="text-sm font-semibold text-gray-700">
+                  当日の構成（お申し込みのときに、参加する部を選べます）
+                </p>
+                {popupSession.parts.map((p) => (
+                  <div key={p.id} className="border border-sky-200 rounded-xl px-4 py-3">
+                    <p className="font-bold text-gray-800">
+                      {p.name}
+                      {(p.startTime || p.endTime) && (
+                        <span className="ml-2 font-normal text-sky-700">
+                          {p.startTime ?? ''}〜{p.endTime ?? ''}
+                        </span>
+                      )}
+                    </p>
+                    {p.target && <p className="text-sm text-gray-700 mt-1">{p.target}</p>}
+                    <p className="text-xs text-gray-500 mt-1">
+                      {p.count >= p.capacity
+                        ? '満員'
+                        : `申込 ${p.count}名 / 定員 ${p.capacity}名`}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
             {popupSession.description && (
               <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap bg-gray-50 border border-gray-200 rounded-lg p-4 mt-4">
                 {popupSession.description}
@@ -610,6 +733,12 @@ export default function ReserveCalendarPage() {
                 disabled={popupFull}
                 onClick={() => {
                   setSelected(popup)
+                  // 空きのある部が1つだけなら、最初から選んでおく
+                  setPartIds(
+                    popupSession.parts.filter((p) => p.count < p.capacity).length === 1
+                      ? popupSession.parts.filter((p) => p.count < p.capacity).map((p) => p.id)
+                      : []
+                  )
                   setPartySize(1)
                   setCouponCodes([''])
                   setPopup(null)

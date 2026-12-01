@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
+import { partNames, sessionsBetween } from '@/lib/sessions'
 
 // 自分の予約リクエスト一覧
 export async function GET(req: NextRequest) {
@@ -19,7 +20,7 @@ export async function GET(req: NextRequest) {
 
   const { data: requests } = await supabaseAdmin
     .from('ft_requests')
-    .select('id, date, party_size, status, coupons:ft_request_coupons(uses, coupon:ft_coupons(code))')
+    .select('id, date, party_size, status, part_ids, coupons:ft_request_coupons(uses, coupon:ft_coupons(code))')
     .eq('user_id', userId)
     .eq('activity_id', activity.id)
     .order('date')
@@ -34,11 +35,11 @@ export async function GET(req: NextRequest) {
 
   // 訓練会はテーマを付ける
   const requestDates = [...new Set((requests ?? []).map((r) => r.date as string))]
-  const { data: sessionRows } =
+  const sessionRows =
     activitySlug === 'meetup' && requestDates.length > 0
-      ? await supabaseAdmin.from('ft_sessions').select('date, theme').in('date', requestDates)
-      : { data: [] }
-  const themeOf = new Map((sessionRows ?? []).map((s) => [s.date as string, s.theme as string]))
+      ? (await sessionsBetween([...requestDates].sort()[0])).filter((s) => requestDates.includes(s.date))
+      : []
+  const sessionOf = new Map(sessionRows.map((s) => [s.date, s]))
 
   return NextResponse.json({
     requests: (requests ?? []).map((r) => {
@@ -49,7 +50,8 @@ export async function GET(req: NextRequest) {
       return {
         id: r.id,
         date: r.date,
-        theme: themeOf.get(r.date) ?? null,
+        theme: sessionOf.get(r.date)?.theme ?? null,
+        parts: partNames(sessionOf.get(r.date), r.part_ids as string[] | null),
         partySize: r.party_size,
         status: r.status,
         confirmed: r.status === 'active' && approved.has(r.date),

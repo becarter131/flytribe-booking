@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 
 interface RequestDetail {
+  parts?: string[] // 訓練会: 参加する部
   userName: string | null
   userEmail: string | null
   userPhone: string | null
@@ -22,6 +23,7 @@ interface FtAdminRow {
   minParticipants: number
   theme: string | null // 訓練会のテーマ
   sessionTime: string | null
+  parts: { name: string; count: number; capacity: number }[] // 訓練会の部ごとの申込人数
   state: 'blank' | 'tentative' | 'confirmed' | 'rejected'
   requests: RequestDetail[]
 }
@@ -37,6 +39,16 @@ interface SessionRow {
   minParticipants: number
   maxParticipants: number
   count: number
+  parts: (PartForm & { count: number })[]
+}
+// 訓練会の「部」（午前の部・午後の部など）
+interface PartForm {
+  id?: string
+  name: string
+  startTime: string | null
+  endTime: string | null
+  target: string | null
+  capacity: number
 }
 interface SessionForm {
   id: string | null
@@ -47,6 +59,7 @@ interface SessionForm {
   description: string
   minParticipants: number
   maxParticipants: number
+  parts: PartForm[]
 }
 
 const STATE_LABEL: Record<string, { label: string; color: string }> = {
@@ -632,6 +645,14 @@ export default function DashboardPage() {
         description: sessionForm.description || null,
         minParticipants: sessionForm.minParticipants,
         maxParticipants: sessionForm.maxParticipants,
+        parts: sessionForm.parts.map((p) => ({
+          ...(p.id ? { id: p.id } : {}),
+          name: p.name,
+          startTime: p.startTime || null,
+          endTime: p.endTime || null,
+          target: p.target || null,
+          capacity: p.capacity,
+        })),
       }),
     })
     if (!res.ok) {
@@ -1177,6 +1198,11 @@ export default function DashboardPage() {
                       {unit}
                       {row.minParticipants > 1 && ` / 確定は ${row.minParticipants}${unit}〜`}
                     </p>
+                    {row.parts && row.parts.length > 0 && (
+                      <p className="text-sm text-sky-800 font-semibold">
+                        {row.parts.map((p) => `${p.name} ${p.count}/${p.capacity}名`).join('・')}
+                      </p>
+                    )}
                   </div>
                   <div className="flex flex-col gap-2 shrink-0">
                     {row.state !== 'confirmed' && row.state !== 'rejected' && (
@@ -1238,6 +1264,11 @@ export default function DashboardPage() {
                             {r.partySize}
                             {unit}
                           </span>
+                          {r.parts && r.parts.length > 0 && (
+                            <span className="text-xs font-semibold text-sky-800">
+                              {r.parts.join('・')}
+                            </span>
+                          )}
                           {r.couponCodes.length > 0 && (
                             <span className={`font-mono text-xs ${r.status === 'rejected' ? 'text-gray-400 line-through' : 'text-sky-600'}`}>
                               {r.couponCodes.join(', ')}
@@ -1275,6 +1306,7 @@ export default function DashboardPage() {
                 description: '',
                 minParticipants: sessionDefaults.minParticipants,
                 maxParticipants: sessionDefaults.maxParticipants,
+                parts: [],
               })
             }}
             className="bg-sky-600 text-white text-sm font-semibold px-4 py-2 rounded-lg hover:bg-sky-700"
@@ -1351,18 +1383,128 @@ export default function DashboardPage() {
                 />
               </label>
               <label className="block text-sm text-gray-600">
-                定員
+                定員{sessionForm.parts.length > 0 && '（部の定員の合計になります）'}
                 <input
                   type="number"
                   min={1}
                   max={200}
-                  value={sessionForm.maxParticipants}
+                  disabled={sessionForm.parts.length > 0}
+                  value={
+                    sessionForm.parts.length > 0
+                      ? sessionForm.parts.reduce((sum, p) => sum + (p.capacity || 0), 0)
+                      : sessionForm.maxParticipants
+                  }
                   onChange={(e) =>
                     setSessionForm({ ...sessionForm, maxParticipants: Number(e.target.value) })
                   }
-                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 disabled:bg-gray-100"
                 />
               </label>
+              <div className="sm:col-span-2 border border-gray-200 rounded-xl p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-semibold text-gray-700">
+                    部（午前の部・午後の部など。任意・3つまで）
+                  </p>
+                  {sessionForm.parts.length < 3 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSessionForm({
+                          ...sessionForm,
+                          parts: [
+                            ...sessionForm.parts,
+                            {
+                              name: ['午前の部', '午後の部', '夕方の部'][sessionForm.parts.length] ?? '',
+                              startTime: null,
+                              endTime: null,
+                              target: null,
+                              capacity: 10,
+                            },
+                          ],
+                        })
+                      }
+                      className="text-sm text-sky-700 border border-sky-300 px-3 py-1 rounded-lg hover:bg-sky-50"
+                    >
+                      ＋ 部を追加
+                    </button>
+                  )}
+                </div>
+                <p className="text-xs text-gray-500 mt-1">
+                  部を登録すると、利用者は申込のときに参加する部を選びます（いくつ選んでもチケットは1名1枚）。定員は部ごとに数えます。登録しなければ、1日まとめての申込になります。
+                </p>
+                {sessionForm.parts.map((p, i) => {
+                  const setPart = (patch: Partial<PartForm>) =>
+                    setSessionForm({
+                      ...sessionForm,
+                      parts: sessionForm.parts.map((q, j) => (j === i ? { ...q, ...patch } : q)),
+                    })
+                  return (
+                    <div key={p.id ?? `new${i}`} className="grid grid-cols-2 sm:grid-cols-12 gap-2 mt-3 items-end">
+                      <label className="block text-xs text-gray-600 col-span-2 sm:col-span-3">
+                        名前
+                        <input
+                          type="text"
+                          maxLength={20}
+                          value={p.name}
+                          onChange={(e) => setPart({ name: e.target.value })}
+                          className="mt-1 w-full border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
+                        />
+                      </label>
+                      <label className="block text-xs text-gray-600 sm:col-span-2">
+                        開始
+                        <input
+                          type="time"
+                          value={p.startTime ?? ''}
+                          onChange={(e) => setPart({ startTime: e.target.value || null })}
+                          className="mt-1 w-full border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
+                        />
+                      </label>
+                      <label className="block text-xs text-gray-600 sm:col-span-2">
+                        終了
+                        <input
+                          type="time"
+                          value={p.endTime ?? ''}
+                          onChange={(e) => setPart({ endTime: e.target.value || null })}
+                          className="mt-1 w-full border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
+                        />
+                      </label>
+                      <label className="block text-xs text-gray-600 sm:col-span-2">
+                        定員
+                        <input
+                          type="number"
+                          min={1}
+                          max={200}
+                          value={p.capacity}
+                          onChange={(e) => setPart({ capacity: Number(e.target.value) })}
+                          className="mt-1 w-full border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSessionForm({
+                            ...sessionForm,
+                            parts: sessionForm.parts.filter((_, j) => j !== i),
+                          })
+                        }
+                        className="text-xs text-red-600 border border-red-200 px-2 py-1.5 rounded-lg hover:bg-red-50 sm:col-span-3"
+                      >
+                        この部を削除
+                      </button>
+                      <label className="block text-xs text-gray-600 col-span-2 sm:col-span-12">
+                        対象・内容（例: 運搬訓練（経験者向け・機体を持ち込める方））
+                        <input
+                          type="text"
+                          maxLength={80}
+                          value={p.target ?? ''}
+                          onChange={(e) => setPart({ target: e.target.value || null })}
+                          className="mt-1 w-full border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
+                        />
+                      </label>
+                    </div>
+                  )
+                })}
+              </div>
               <label className="block text-sm text-gray-600 sm:col-span-2">
                 内容の説明（ポップアップに出ます。対象者・持ち物・当日の流れなど）
                 <textarea
@@ -1420,6 +1562,20 @@ export default function DashboardPage() {
                   )}
                   申込 {row.count}名 / 最低 {row.minParticipants}名・定員 {row.maxParticipants}名
                 </p>
+                {row.parts.length > 0 && (
+                  <ul className="text-sm text-gray-700 mt-1 space-y-0.5">
+                    {row.parts.map((p) => (
+                      <li key={p.id}>
+                        ・{p.name}
+                        {(p.startTime || p.endTime) && `（${p.startTime ?? ''}〜${p.endTime ?? ''}）`}:{' '}
+                        <span className="font-semibold">
+                          {p.count}/{p.capacity}名
+                        </span>
+                        {p.target && <span className="text-xs text-gray-500 ml-1">{p.target}</span>}
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 {row.description && (
                   <p className="text-xs text-gray-500 mt-1 whitespace-pre-wrap line-clamp-3">
                     {row.description}
@@ -1441,6 +1597,14 @@ export default function DashboardPage() {
                       description: row.description ?? '',
                       minParticipants: row.minParticipants,
                       maxParticipants: row.maxParticipants,
+                      parts: row.parts.map((p) => ({
+                        id: p.id,
+                        name: p.name,
+                        startTime: p.startTime,
+                        endTime: p.endTime,
+                        target: p.target,
+                        capacity: p.capacity,
+                      })),
                     })
                   }}
                   className="text-sm text-sky-700 border border-sky-300 px-3 py-1.5 rounded-lg hover:bg-sky-50 disabled:opacity-50"
