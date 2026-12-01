@@ -1391,21 +1391,31 @@ export default function DashboardPage() {
                 />
               </label>
               <label className="block text-sm text-gray-600">
-                開始時刻（任意）
+                開始時刻{sessionForm.parts.length > 0 ? '（最初の部の開始時刻になります）' : '（任意）'}
                 <input
                   type="time"
-                  value={sessionForm.startTime}
+                  disabled={sessionForm.parts.length > 0}
+                  value={
+                    sessionForm.parts.length > 0
+                      ? (sessionForm.parts.map((p) => p.startTime).filter((v): v is string => !!v).sort()[0] ?? '')
+                      : sessionForm.startTime
+                  }
                   onChange={(e) => setSessionForm({ ...sessionForm, startTime: e.target.value })}
-                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 disabled:bg-gray-100"
                 />
               </label>
               <label className="block text-sm text-gray-600">
-                終了時刻（任意）
+                終了時刻{sessionForm.parts.length > 0 ? '（最後の部の終了時刻になります）' : '（任意）'}
                 <input
                   type="time"
-                  value={sessionForm.endTime}
+                  disabled={sessionForm.parts.length > 0}
+                  value={
+                    sessionForm.parts.length > 0
+                      ? (sessionForm.parts.map((p) => p.endTime).filter((v): v is string => !!v).sort().pop() ?? '')
+                      : sessionForm.endTime
+                  }
                   onChange={(e) => setSessionForm({ ...sessionForm, endTime: e.target.value })}
-                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2 disabled:bg-gray-100"
                 />
               </label>
               <label className="block text-sm text-gray-600">
@@ -1599,7 +1609,7 @@ export default function DashboardPage() {
                   {row.theme}
                 </p>
                 <p className="text-sm text-gray-600 mt-1">
-                  {(row.startTime || row.endTime) && (
+                  {row.parts.length === 0 && (row.startTime || row.endTime) && (
                     <>
                       {row.startTime ?? ''}〜{row.endTime ?? ''}・
                     </>

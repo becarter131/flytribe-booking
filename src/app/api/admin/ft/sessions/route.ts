@@ -100,9 +100,14 @@ const saveSchema = z
     parts: z.array(partSchema).max(MAX_PARTS).optional().default([]),
   })
   .transform((v) =>
-    // 部がある開催日の定員は、部の定員の合計にする
+    // 部がある開催日は、定員を部の定員の合計にし、1日の時間は持たない（部の時間から自動で出す）
     v.parts.length > 0
-      ? { ...v, maxParticipants: v.parts.reduce((sum, p) => sum + p.capacity, 0) }
+      ? {
+          ...v,
+          maxParticipants: v.parts.reduce((sum, p) => sum + p.capacity, 0),
+          startTime: null,
+          endTime: null,
+        }
       : v
   )
   .refine((v) => v.maxParticipants >= v.minParticipants, {
