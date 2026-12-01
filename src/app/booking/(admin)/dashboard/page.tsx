@@ -660,6 +660,14 @@ export default function DashboardPage() {
       setSessionError('日付とテーマを入力してください')
       return
     }
+    if (
+      !sessionForm.minParticipants ||
+      (sessionForm.parts.length === 0 && !sessionForm.maxParticipants) ||
+      sessionForm.parts.some((p) => !p.capacity || !p.name.trim())
+    ) {
+      setSessionError('最低催行人数・定員（部がある場合は部ごとの名前と定員）を入力してください')
+      return
+    }
     setSessionBusy(true)
     const res = await fetch('/api/admin/ft/sessions', {
       method: 'POST',
@@ -1378,7 +1386,7 @@ export default function DashboardPage() {
                   maxLength={40}
                   value={sessionForm.theme}
                   onChange={(e) => setSessionForm({ ...sessionForm, theme: e.target.value })}
-                  placeholder="例: 測量訓練"
+                  placeholder="例: 測量訓練＆体験"
                   className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
                 />
               </label>
@@ -1406,7 +1414,7 @@ export default function DashboardPage() {
                   type="number"
                   min={1}
                   max={200}
-                  value={sessionForm.minParticipants}
+                  value={sessionForm.minParticipants || ''}
                   onChange={(e) =>
                     setSessionForm({ ...sessionForm, minParticipants: Number(e.target.value) })
                   }
@@ -1423,7 +1431,7 @@ export default function DashboardPage() {
                   value={
                     sessionForm.parts.length > 0
                       ? sessionForm.parts.reduce((sum, p) => sum + (p.capacity || 0), 0)
-                      : sessionForm.maxParticipants
+                      : sessionForm.maxParticipants || ''
                   }
                   onChange={(e) =>
                     setSessionForm({ ...sessionForm, maxParticipants: Number(e.target.value) })
@@ -1446,8 +1454,8 @@ export default function DashboardPage() {
                             ...sessionForm.parts,
                             {
                               name: ['午前の部', '午後の部', '夕方の部'][sessionForm.parts.length] ?? '',
-                              startTime: null,
-                              endTime: null,
+                              startTime: ['10:00', '13:00'][sessionForm.parts.length] ?? null,
+                              endTime: ['12:00', '15:00'][sessionForm.parts.length] ?? null,
                               target: null,
                               capacity: 10,
                             },
@@ -1505,7 +1513,7 @@ export default function DashboardPage() {
                           type="number"
                           min={1}
                           max={200}
-                          value={p.capacity}
+                          value={p.capacity || ''}
                           onChange={(e) => setPart({ capacity: Number(e.target.value) })}
                           className="mt-1 w-full border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
                         />
@@ -1523,10 +1531,15 @@ export default function DashboardPage() {
                         この部を削除
                       </button>
                       <label className="block text-xs text-gray-600 col-span-2 sm:col-span-12">
-                        対象・内容（例: 運搬訓練（経験者向け・機体を持ち込める方））
+                        対象・内容
                         <input
                           type="text"
                           maxLength={80}
+                          placeholder={
+                            i === 1
+                              ? '例: 操縦体験（初めての方歓迎・機体は貸し出し可・資格不要）'
+                              : '例: 運搬訓練（経験者向け・機体持ち込み歓迎）'
+                          }
                           value={p.target ?? ''}
                           onChange={(e) => setPart({ target: e.target.value || null })}
                           className="mt-1 w-full border border-gray-300 rounded-lg px-2 py-1.5 text-sm"
@@ -1866,7 +1879,7 @@ export default function DashboardPage() {
                 type="number"
                 min={1}
                 max={1000}
-                value={couponUses}
+                value={couponUses || ''}
                 onChange={(e) => setCouponUses(Number(e.target.value))}
                 className="w-24 border border-gray-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-sky-500"
               />
