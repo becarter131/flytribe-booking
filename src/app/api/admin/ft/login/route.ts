@@ -52,7 +52,7 @@ export async function POST(req: NextRequest) {
 
   await sendMail(
     admin.email,
-    '【フライトライブ管理画面】ログイン確認コード',
+    '【AICHI AIR BASE 管理画面】ログイン確認コード',
     mailBody([
       `${admin.name} 様`,
       '',

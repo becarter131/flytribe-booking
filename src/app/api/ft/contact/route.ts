@@ -53,7 +53,7 @@ export async function POST(req: NextRequest) {
   await sendMailAs({
     from: CONTACT_FROM,
     to: email,
-    subject: '【フライトライブ】お問い合わせを受け付けました',
+    subject: '【AICHI AIR BASE】お問い合わせを受け付けました',
     text: mailBody([
       `${name} 様`,
       '',
