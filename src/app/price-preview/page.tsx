@@ -34,6 +34,14 @@ const POINT_NOTES = [
   ['', '有効期限は最後のポイント付与・利用から12か月です。'],
 ] as const
 
+// 天候による営業中止の基準（前日17時に、1時間の枠ごとに判定）
+const WEATHER_RULES = [
+  ['降水確率', '50%以上'],
+  ['予想降水量', '1時間に1mm以上'],
+  ['天気', '雨・雪・雷雨'],
+  ['予想風速', '5m/s以上'],
+] as const
+
 const STEPS = [
   ['日時を選択', 'カレンダーで空き状況・予約人数を確認'],
   ['予約・決済', '1時間単位で予約し、クレジットカードで事前決済'],
@@ -286,7 +294,7 @@ export default function PricePreviewPage() {
                 </tr>
                 <tr>
                   <th className="text-left font-semibold px-3 py-3 bg-sky-50">悪天候などで当飛行場が営業を中止した場合</th>
-                  <td className="px-3 py-3">全額を返金します。</td>
+                  <td className="px-3 py-3">全額を返金します（手数料はかかりません）。</td>
                 </tr>
               </tbody>
             </table>
@@ -295,6 +303,42 @@ export default function PricePreviewPage() {
             ※例：土曜日のご利用なら、水曜日の23:59までキャンセルできます。
             <br />
             ※直前のキャンセルをなくすことで、カレンダーに表示される予約人数を確かなものにしています。
+          </p>
+        </section>
+
+        {/* 天候による営業中止 */}
+        <section className="bg-white rounded-2xl shadow-sm p-5">
+          <h2 className="text-xl font-bold text-sky-900">☔ 天候による営業中止</h2>
+          <p className="text-sm leading-relaxed mt-2">
+            <strong>雨や強風の予報なら、自動で中止・全額返金。</strong>
+            <br />
+            ご利用日の前日17時に、1時間の時間帯ごとに天気予報を確認します。下の基準にひとつでも当てはまる時間帯は営業を中止し、その時間帯の料金を全額返金します。
+          </p>
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full text-sm border-collapse">
+              <thead>
+                <tr className="bg-sky-100 text-sky-900">
+                  <th className="text-left font-semibold px-3 py-2 rounded-l-lg">項目</th>
+                  <th className="text-left font-semibold px-3 py-2 rounded-r-lg">中止になる基準</th>
+                </tr>
+              </thead>
+              <tbody>
+                {WEATHER_RULES.map(([item, rule]) => (
+                  <tr key={item} className="border-b border-gray-200 last:border-0">
+                    <td className="px-3 py-3">{item}</td>
+                    <td className="px-3 py-3 font-semibold">{rule}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <ul className="mt-4 space-y-2 text-sm leading-relaxed list-disc pl-5 marker:text-sky-600">
+            <li>中止は時間帯ごとに決まります。午前が中止でも、午後は営業する場合があります。</li>
+            <li>中止になった時間帯は、判定に使った予報の数値とあわせてメールでお知らせします。</li>
+            <li>当日に天候が急変した場合は、当飛行場の判断で残りの時間帯を中止し、全額返金します。</li>
+          </ul>
+          <p className="text-xs text-gray-500 leading-relaxed mt-3">
+            ※判定は、前日17時時点の当社指定の気象データ（気象庁の予報データに基づくもの）で行います。その後の予報の変化や、ほかの天気予報サービスの内容とは異なる場合があります。
           </p>
         </section>
 
