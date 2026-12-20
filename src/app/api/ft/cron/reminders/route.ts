@@ -3,10 +3,12 @@ import { NextRequest, NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabase'
 import { mailBody, notifyAdmins, sendMail } from '@/lib/notify'
 import { SESSION_SLUG, sessionLines, sessionOn } from '@/lib/sessions'
+import { runHourlyMorning } from '@/lib/hourly-server'
 
 // 毎朝9時JSTの定時処理（Vercel Cron）:
 // 1. 前日リマインダー: 明日が「確定済み」の予約について、申込者と管理者へ案内メールを送る
 // 2. 期限切れ仮予約の整理: 確定しないまま日付が過ぎた申込を受付停止にし、チケットを返却して通知する
+// 3. 時間貸し利用: 前日までの枠にポイントを付け、明日の予約の案内を送る
 export async function GET(req: NextRequest) {
   const secret = process.env.CRON_SECRET
   if (!secret || req.headers.get('authorization') !== `Bearer ${secret}`) {
@@ -137,8 +139,12 @@ export async function GET(req: NextRequest) {
     expired++
   }
 
+  // ===== 時間貸し利用 =====
+  const hourly = await runHourlyMorning(todayJst, tomorrow)
+
   return NextResponse.json({
     date: tomorrow,
+    hourly,
     userMails,
     activities: adminLines.length,
     expired,
