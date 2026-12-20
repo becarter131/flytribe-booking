@@ -59,7 +59,7 @@ export default function PricePreviewPage() {
               <p className="text-sm text-sky-100">一般</p>
               <p className="mt-1 font-bold">
                 <span className="text-base">実質</span>
-                <span className="text-4xl sm:text-5xl mx-1">{BEST.general.toLocaleString('ja-JP')}</span>
+                <span className="text-4xl sm:text-5xl mx-1">{(BEST.general - FIRST_BONUS).toLocaleString('ja-JP')}</span>
                 <span className="text-base">円〜／時間</span>
               </p>
             </div>
@@ -67,7 +67,7 @@ export default function PricePreviewPage() {
               <p className="text-sm font-semibold">スクール卒業生</p>
               <p className="mt-1 font-bold">
                 <span className="text-base">実質</span>
-                <span className="text-4xl sm:text-5xl mx-1">{BEST.graduate.toLocaleString('ja-JP')}</span>
+                <span className="text-4xl sm:text-5xl mx-1">{(BEST.graduate - FIRST_BONUS).toLocaleString('ja-JP')}</span>
                 <span className="text-base">円〜／時間</span>
               </p>
             </div>
@@ -78,6 +78,9 @@ export default function PricePreviewPage() {
             おひとりでのご予約でも、同じ時間帯に仲間が集まれば
             <br className="hidden sm:block" />
             全員がポイント還元の対象に。
+          </p>
+          <p className="text-xs text-sky-200 leading-relaxed mt-4">
+            ※最安の金額は、その時間帯に最初に予約し、6人以上が集まった場合の実質料金です（税込・1時間あたり）。
           </p>
         </div>
       </header>
@@ -272,13 +275,13 @@ export default function PricePreviewPage() {
             <table className="w-full text-sm border-collapse">
               <tbody>
                 <tr className="border-b border-gray-200">
-                  <th className="text-left font-semibold px-3 py-3 bg-sky-50 w-2/5">ご利用日の{CANCEL_DAYS}日前まで</th>
+                  <th className="text-left font-semibold px-3 py-3 bg-sky-50 w-2/5">ご利用日の{CANCEL_DAYS}日前の23:59まで</th>
                   <td className="px-3 py-3">
                     キャンセルできます。1時間あたり{yen(CANCEL_FEE)}の手数料を差し引いて返金します。
                   </td>
                 </tr>
                 <tr className="border-b border-gray-200">
-                  <th className="text-left font-semibold px-3 py-3 bg-sky-50">ご利用日の{CANCEL_DAYS - 1}日前から当日</th>
+                  <th className="text-left font-semibold px-3 py-3 bg-sky-50">それ以降（{CANCEL_DAYS - 1}日前の0:00から当日）</th>
                   <td className="px-3 py-3">キャンセル・返金はできません。</td>
                 </tr>
                 <tr>
@@ -289,6 +292,8 @@ export default function PricePreviewPage() {
             </table>
           </div>
           <p className="text-xs text-gray-500 leading-relaxed mt-3">
+            ※例：土曜日のご利用なら、水曜日の23:59までキャンセルできます。
+            <br />
             ※直前のキャンセルをなくすことで、カレンダーに表示される予約人数を確かなものにしています。
           </p>
         </section>
