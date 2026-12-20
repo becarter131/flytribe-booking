@@ -20,12 +20,16 @@ const TIERS = [1, 2, 3, 4, 5, 6].map((n) => {
   return { n, pt, general: GENERAL - pt, graduate: GRADUATE - pt }
 })
 const BEST = TIERS[TIERS.length - 1]
+const FIRST_BONUS = 330 // 各時間帯で最初に予約した人への追加還元
+const CANCEL_FEE = 220 // キャンセル手数料（1時間あたり）
+const CANCEL_DAYS = 3 // 何日前までキャンセルできるか
 
 const POINT_NOTES = [
   ['1ポイント＝1円', 'として次回以降の飛行場利用に使えます。'],
   ['', 'お友達同士はもちろん、別々に予約した方も人数に含まれます。'],
   ['', '予約後に他の方の予約が増えた場合も還元対象です。'],
   ['', 'ポイントでのお支払いでも同様にポイントが貯まります。'],
+  ['', '一番乗りボーナスは、人数に応じた還元に上乗せして付与されます。'],
   ['', 'ポイントはご利用日の翌朝に付与されます。'],
   ['', '有効期限は最後のポイント付与・利用から12か月です。'],
 ] as const
@@ -170,6 +174,66 @@ export default function PricePreviewPage() {
           </p>
         </section>
 
+        {/* 一番乗りボーナス */}
+        <section className="bg-white rounded-2xl shadow-sm p-5">
+          <h2 className="text-xl font-bold text-sky-900">🥇 一番乗りボーナス</h2>
+          <p className="text-sm leading-relaxed mt-2">
+            <strong>誰もいない時間帯でも、最初の1人になるとお得！</strong>
+            <br />
+            各時間帯で最初に予約した方に、{FIRST_BONUS}ポイントを追加で還元します。後から予約が増えれば、人数に応じた還元もそのまま受け取れます。
+          </p>
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full text-sm border-collapse">
+              <thead>
+                <tr className="bg-sky-100 text-sky-900">
+                  <th className="font-semibold px-2 py-2 rounded-l-lg">
+                    最終的な
+                    <br />
+                    予約人数
+                  </th>
+                  <th className="text-right font-semibold px-2 py-2">
+                    還元
+                    <br />
+                    合計
+                  </th>
+                  <th className="text-right font-semibold px-2 py-2">
+                    一般
+                    <br />
+                    実質料金
+                  </th>
+                  <th className="text-right font-semibold px-2 py-2 rounded-r-lg">
+                    卒業生
+                    <br />
+                    実質料金
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {TIERS.map((t) => {
+                  const best = t.n === BEST.n
+                  return (
+                    <tr key={t.n} className={best ? 'bg-amber-50 font-bold' : 'border-b border-gray-200'}>
+                      <td className="px-2 py-3 text-center">
+                        {t.n}人{best && '以上'}
+                      </td>
+                      <td className="px-2 py-3 text-right text-sky-700 tabular-nums">
+                        {(t.pt + FIRST_BONUS).toLocaleString('ja-JP')}pt
+                      </td>
+                      <td className="px-2 py-3 text-right tabular-nums">{yen(t.general - FIRST_BONUS)}</td>
+                      <td className="px-2 py-3 text-right tabular-nums">{yen(t.graduate - FIRST_BONUS)}</td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-gray-500 leading-relaxed mt-3">
+            ※各時間帯で最初に予約した方の、1時間あたりの金額です（税込）。
+            <br />
+            ※最初に予約した方がキャンセルした場合は、次に早く予約した方が対象になります。
+          </p>
+        </section>
+
         {/* ポイントについて */}
         <section className="bg-white rounded-2xl shadow-sm p-5">
           <h2 className="text-xl font-bold text-sky-900">ポイントについて</h2>
@@ -199,6 +263,34 @@ export default function PricePreviewPage() {
               </li>
             ))}
           </ol>
+        </section>
+
+        {/* キャンセルについて */}
+        <section className="bg-white rounded-2xl shadow-sm p-5">
+          <h2 className="text-xl font-bold text-sky-900">キャンセルについて</h2>
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full text-sm border-collapse">
+              <tbody>
+                <tr className="border-b border-gray-200">
+                  <th className="text-left font-semibold px-3 py-3 bg-sky-50 w-2/5">ご利用日の{CANCEL_DAYS}日前まで</th>
+                  <td className="px-3 py-3">
+                    キャンセルできます。1時間あたり{yen(CANCEL_FEE)}の手数料を差し引いて返金します。
+                  </td>
+                </tr>
+                <tr className="border-b border-gray-200">
+                  <th className="text-left font-semibold px-3 py-3 bg-sky-50">ご利用日の{CANCEL_DAYS - 1}日前から当日</th>
+                  <td className="px-3 py-3">キャンセル・返金はできません。</td>
+                </tr>
+                <tr>
+                  <th className="text-left font-semibold px-3 py-3 bg-sky-50">悪天候などで当飛行場が営業を中止した場合</th>
+                  <td className="px-3 py-3">全額を返金します。</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p className="text-xs text-gray-500 leading-relaxed mt-3">
+            ※直前のキャンセルをなくすことで、カレンダーに表示される予約人数を確かなものにしています。
+          </p>
         </section>
 
         <p className="text-center text-xs text-gray-400 pb-6">株式会社フライトライブ｜AICHI AIR BASE</p>
