@@ -1,0 +1,207 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
+import { supabaseAdmin } from '@/lib/supabase'
+import { BANK_ACCOUNT, bankLines, jstDateLabel, TRANSFER_DEADLINE_DAYS } from '@/lib/bank'
+import { mailBody, notifyAdmins, sendMail } from '@/lib/notify'
+import { findUser, pointsBalance } from '@/lib/hourly-server'
+import { MAX_PENDING_ORDERS, MAX_QUANTITY, pointsFor } from '@/lib/drones'
+import { SITE_URL } from '@/lib/site'
+
+// 機体販売ショップ（利用者向け）。支払いは銀行振込のみ。
+// GET: 商品一覧・自分のポイントと注文 / ?order=<id> で注文1件の状況（振込先の案内）
+// POST: 注文する（振込先をメールで案内し、振込待ちにする）
+// 公開前（ft_drone_shop.is_open = false）は、試作を見られる会員にだけ商品を出す
+
+async function shopOpen(): Promise<boolean> {
+  const { data } = await supabaseAdmin.from('ft_drone_shop').select('is_open').eq('id', 1).maybeSingle()
+  return data?.is_open === true
+}
+
+export async function GET(req: NextRequest) {
+  const orderId = req.nextUrl.searchParams.get('order')
+  if (orderId) {
+    if (!/^[0-9a-f-]{36}$/i.test(orderId)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+    const { data: o } = await supabaseAdmin
+      .from('ft_drone_orders')
+      .select('status, product_name, quantity, total_jpy, points, transfer_deadline')
+      .eq('id', orderId)
+      .maybeSingle()
+    if (!o) return NextResponse.json({ error: 'Not found' }, { status: 404 })
+    const waiting = o.status === 'pending'
+    return NextResponse.json({
+      status: o.status,
+      productName: o.product_name,
+      quantity: o.quantity,
+      totalJpy: o.total_jpy,
+      // 付与済みならその数、振込待ちなら予定の数
+      points: waiting ? pointsFor(o.total_jpy) : o.points,
+      transferDeadline: waiting ? o.transfer_deadline : null,
+      bank: waiting ? BANK_ACCOUNT : null,
+    })
+  }
+
+  const user = await findUser(req.nextUrl.searchParams.get('userId'))
+  const open = await shopOpen()
+  const visible = open || user?.hourly_tester === true
+  if (!visible) return NextResponse.json({ open, visible, products: [], points: null, orders: [] })
+
+  const [{ data: products }, { data: orders }, points] = await Promise.all([
+    supabaseAdmin
+      .from('ft_drone_products')
+      .select('id, name, series, price_jpy')
+      .eq('is_active', true)
+      .order('sort'),
+    user
+      ? supabaseAdmin
+          .from('ft_drone_orders')
+          .select('id, status, product_name, quantity, total_jpy, created_at')
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false })
+          .limit(20)
+      : Promise.resolve({ data: [] }),
+    user ? pointsBalance(user.id) : Promise.resolve(null),
+  ])
+
+  return NextResponse.json({
+    open,
+    visible,
+    points,
+    products: (products ?? []).map((p) => ({ id: p.id, name: p.name, series: p.series, priceJpy: p.price_jpy })),
+    orders: (orders ?? []).map((o) => ({
+      id: o.id,
+      status: o.status,
+      productName: o.product_name,
+      quantity: o.quantity,
+      totalJpy: o.total_jpy,
+      orderedAt: o.created_at,
+    })),
+  })
+}
+
+const schema = z.object({
+  userId: z.uuid(),
+  productId: z.uuid(),
+  quantity: z.number().int().min(1).max(MAX_QUANTITY),
+  shipName: z.string().trim().min(1).max(60),
+  shipZip: z.string().trim().regex(/^\d{3}-?\d{4}$/),
+  shipAddress: z.string().trim().min(5).max(200),
+  shipPhone: z.string().trim().regex(/^[0-9+\-() ]{9,20}$/),
+  note: z.string().trim().max(500).optional().default(''),
+})
+
+export async function POST(req: NextRequest) {
+  const parsed = schema.safeParse(await req.json().catch(() => null))
+  if (!parsed.success) {
+    return NextResponse.json({ error: '入力内容を確認してください（郵便番号は7桁、電話番号は数字で入力してください）' }, { status: 400 })
+  }
+  const v = parsed.data
+
+  const { data: user } = await supabaseAdmin
+    .from('ft_users')
+    .select('id, name, email, phone, company_name, hourly_tester')
+    .eq('id', v.userId)
+    .maybeSingle()
+  if (!user) return NextResponse.json({ error: '利用者登録が必要です' }, { status: 400 })
+  if (!(await shopOpen()) && !user.hourly_tester) {
+    return NextResponse.json({ error: '機体販売ショップは準備中です' }, { status: 403 })
+  }
+
+  const { data: product } = await supabaseAdmin
+    .from('ft_drone_products')
+    .select('id, name, price_jpy')
+    .eq('id', v.productId)
+    .eq('is_active', true)
+    .maybeSingle()
+  if (!product) return NextResponse.json({ error: '商品が見つかりません' }, { status: 404 })
+
+  const { count } = await supabaseAdmin
+    .from('ft_drone_orders')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', user.id)
+    .eq('status', 'pending')
+  if ((count ?? 0) >= MAX_PENDING_ORDERS) {
+    return NextResponse.json(
+      { error: 'お振込み待ちのご注文が複数あります。先のご注文のお振込み、またはお問い合わせフォームからの取り消しのご連絡をお願いします' },
+      { status: 400 }
+    )
+  }
+
+  const total = product.price_jpy * v.quantity
+  const deadline = new Date(Date.now() + TRANSFER_DEADLINE_DAYS * 24 * 3600 * 1000).toISOString()
+  const { data: order, error } = await supabaseAdmin
+    .from('ft_drone_orders')
+    .insert({
+      user_id: user.id,
+      product_id: product.id,
+      product_name: product.name,
+      unit_price_jpy: product.price_jpy,
+      quantity: v.quantity,
+      total_jpy: total,
+      transfer_deadline: deadline,
+      ship_name: v.shipName,
+      ship_zip: v.shipZip,
+      ship_address: v.shipAddress,
+      ship_phone: v.shipPhone,
+      note: v.note || null,
+    })
+    .select('id')
+    .single()
+  if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+
+  const amount = `${total.toLocaleString('ja-JP')}円（税込）`
+  const deadlineLabel = jstDateLabel(deadline)
+  const points = pointsFor(total)
+  const item = `${product.name} × ${v.quantity}`
+  // 応答を返す前に送信まで終わらせる（待たずに返すと Vercel で処理が止められることがある）
+  await Promise.all([
+    sendMail(
+      user.email,
+      '【フライトライブ】お振込みのご案内（機体のご注文）',
+      mailBody([
+        `${user.name} 様`,
+        '',
+        'ご注文ありがとうございます。下記の口座へお振込みをお願いします。',
+        'ご入金を確認しましたら、発送についてメールでご連絡します。',
+        '',
+        `商品: ${item}`,
+        `お振込金額: ${amount}`,
+        `お振込期限: ${deadlineLabel}`,
+        `付与予定のポイント: ${points.toLocaleString('ja-JP')}ポイント（ご入金の確認後）`,
+        '',
+        '■ お振込先',
+        ...bankLines(),
+        '',
+        '■ お届け先',
+        `${v.shipName} 様`,
+        `〒${v.shipZip} ${v.shipAddress}`,
+        `電話: ${v.shipPhone}`,
+        '',
+        `・お振込名義は、ご登録のお名前（${user.name} 様）または法人名でお願いします。`,
+        '  別の名義で振り込まれる場合は、お問い合わせフォームからお知らせください。',
+        '・振込手数料はお客様のご負担でお願いします。',
+        '・ご入金の確認には、通常1〜3営業日かかります。',
+        '・期限までにご入金を確認できない場合、ご注文を取り消すことがあります。',
+        '',
+        `ご注文の状況: ${SITE_URL}/booking/drones/order/${order.id}`,
+      ])
+    ),
+    notifyAdmins(
+      `【機体・振込待ち】${item}（${total.toLocaleString('ja-JP')}円）`,
+      mailBody([
+        '機体販売ショップで注文が入りました。入金を確認したら、管理画面の「機体販売」で「入金確認済み」を押してください（ポイントが付与されます）。',
+        '',
+        `注文者: ${user.name}${user.company_name ? `（${user.company_name}）` : ''}`,
+        `メール: ${user.email}`,
+        `商品: ${item}`,
+        `金額: ${amount}`,
+        `振込期限: ${deadlineLabel}`,
+        `お届け先: ${v.shipName} 様 〒${v.shipZip} ${v.shipAddress} 電話 ${v.shipPhone}`,
+        ...(v.note ? [`連絡事項: ${v.note}`] : []),
+        '',
+        `管理画面: ${SITE_URL}/booking/dashboard/drones`,
+      ])
+    ),
+  ]).catch(console.error)
+
+  return NextResponse.json({ orderId: order.id }, { status: 201 })
+}

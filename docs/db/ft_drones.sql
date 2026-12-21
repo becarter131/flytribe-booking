@@ -1,0 +1,85 @@
+-- 機体販売ショップ（銀行振込のみ・購入金額の1%をポイントで付与）
+
+-- 商品（DJI 公式ストアの定価をもとに登録。価格は管理画面で直せる）
+create table if not exists ft_drone_products (
+  id uuid primary key default gen_random_uuid(),
+  dji_id integer unique,            -- DJI 公式ストアの商品ID
+  ean text,                         -- バーコード番号（セット品は空）
+  name text not null,
+  series text not null,             -- 画面の見出し（Mavic / Air など）
+  list_price_jpy integer not null,  -- 取り込み時点の公式ストアの定価（税込）
+  price_jpy integer not null,       -- 当社の販売価格（税込）
+  source_url text,
+  sort integer not null default 0,
+  is_active boolean not null default true
+);
+
+-- 注文（1注文＝1商品×数量）
+create table if not exists ft_drone_orders (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references ft_users(id),
+  product_id uuid references ft_drone_products(id) on delete set null,
+  product_name text not null,       -- 注文時点の商品名
+  unit_price_jpy integer not null,  -- 注文時点の単価
+  quantity integer not null check (quantity between 1 and 5),
+  total_jpy integer not null,
+  status text not null default 'pending' check (status in ('pending', 'paid', 'shipped', 'cancelled')),
+  points integer not null default 0, -- 付与したポイント
+  transfer_deadline timestamptz not null,
+  paid_at timestamptz,
+  shipped_at timestamptz,
+  ship_name text not null,
+  ship_zip text not null,
+  ship_address text not null,
+  ship_phone text not null,
+  note text,
+  created_at timestamptz not null default now()
+);
+create index if not exists ft_drone_orders_user on ft_drone_orders (user_id, created_at);
+create index if not exists ft_drone_orders_status on ft_drone_orders (status, created_at);
+
+-- ショップの設定（1行だけ）。is_open が false の間は、試作を見られる会員にだけ商品を出す
+create table if not exists ft_drone_shop (
+  id integer primary key check (id = 1),
+  is_open boolean not null default false
+);
+insert into ft_drone_shop (id) values (1) on conflict do nothing;
+
+alter table ft_drone_products enable row level security;
+alter table ft_drone_orders enable row level security;
+alter table ft_drone_shop enable row level security;
+revoke all on table ft_drone_products, ft_drone_orders, ft_drone_shop from anon, authenticated;
+grant all on table ft_drone_products, ft_drone_orders, ft_drone_shop to service_role;
+
+-- ポイント台帳に「購入」を足す。同じ注文に2回付けない
+alter table ft_point_ledger drop constraint if exists ft_point_ledger_kind_check;
+alter table ft_point_ledger add constraint ft_point_ledger_kind_check
+  check (kind in ('headcount', 'first', 'use', 'refund', 'expire', 'admin', 'purchase'));
+alter table ft_point_ledger add column if not exists drone_order_id uuid references ft_drone_orders(id) on delete set null;
+create unique index if not exists ft_point_ledger_purchase_once on ft_point_ledger (drone_order_id) where kind = 'purchase';
+
+-- 入金確認: 振込待ちの注文を入金済みにし、購入金額の1%（1円未満切り捨て）をポイントで付ける。
+-- 1つの処理にまとめ、途中で失敗したら全部が元に戻るようにする
+create or replace function ft_drone_confirm(p_order uuid) returns json
+language plpgsql as $$
+declare
+  v ft_drone_orders;
+  v_points integer;
+begin
+  update ft_drone_orders set status = 'paid', paid_at = now()
+    where id = p_order and status = 'pending' returning * into v;
+  if not found then raise exception 'この注文はすでに処理されています'; end if;
+  perform pg_advisory_xact_lock(hashtext('ft_points:' || v.user_id::text));
+  perform ft_points_balance(v.user_id); -- 期限切れがあれば先に精算する
+  v_points := floor(v.total_jpy * 0.01);
+  if v_points > 0 then
+    insert into ft_point_ledger (user_id, amount, kind, drone_order_id, note)
+    values (v.user_id, v_points, 'purchase', v.id, v.product_name || ' のご購入');
+  end if;
+  update ft_drone_orders set points = v_points where id = v.id;
+  return json_build_object('points', v_points);
+end $$;
+revoke all on function ft_drone_confirm(uuid) from public, anon, authenticated;
+grant execute on function ft_drone_confirm(uuid) to service_role;
+
+notify pgrst, 'reload schema';

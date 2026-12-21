@@ -1,0 +1,261 @@
+'use client'
+
+import { useCallback, useEffect, useState } from 'react'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { MAX_QUANTITY, pointsFor, SERIES_ORDER, STATUS_LABEL, type DroneOrderStatus } from '@/lib/drones'
+
+// 機体販売ショップ。支払いは銀行振込のみ。購入金額の1%をポイントで付与する
+
+interface Product {
+  id: string
+  name: string
+  series: string
+  priceJpy: number
+}
+interface MyOrder {
+  id: string
+  status: DroneOrderStatus
+  productName: string
+  quantity: number
+  totalJpy: number
+  orderedAt: string
+}
+interface Data {
+  open: boolean
+  visible: boolean
+  points: number | null
+  products: Product[]
+  orders: MyOrder[]
+}
+
+const yen = (n: number) => `${n.toLocaleString('ja-JP')}円`
+const input = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-gray-900 bg-white'
+
+export default function DroneShopPage() {
+  const router = useRouter()
+  const [data, setData] = useState<Data | null>(null)
+  const [series, setSeries] = useState<string>('all')
+  const [target, setTarget] = useState<Product | null>(null)
+  const [form, setForm] = useState({ quantity: 1, shipName: '', shipZip: '', shipAddress: '', shipPhone: '', note: '' })
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const load = useCallback(async () => {
+    const userId = localStorage.getItem('ftUserId')
+    const res = await fetch(`/api/ft/drones${userId ? `?userId=${userId}` : ''}`, { cache: 'no-store' })
+    if (res.ok) setData((await res.json()) as Data)
+  }, [])
+
+  useEffect(() => {
+    const run = async () => {
+      await load()
+    }
+    void run()
+  }, [load])
+
+  const openOrder = (p: Product) => {
+    if (!localStorage.getItem('ftUserId')) {
+      router.push('/booking/login')
+      return
+    }
+    setError(null)
+    setForm((f) => ({ ...f, quantity: 1 }))
+    setTarget(p)
+  }
+
+  const submit = async () => {
+    const userId = localStorage.getItem('ftUserId')
+    if (!userId || !target) return
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await fetch('/api/ft/drones', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId, productId: target.id, ...form }),
+      })
+      const body = (await res.json().catch(() => ({}))) as { error?: string; orderId?: string }
+      if (res.ok && body.orderId) {
+        router.push(`/booking/drones/order/${body.orderId}`)
+        return
+      }
+      setError(body.error ?? `エラーが発生しました (${res.status})`)
+    } catch {
+      setError('通信エラーが発生しました')
+    }
+    setBusy(false)
+  }
+
+  const products = data?.products ?? []
+  const seriesList = SERIES_ORDER.filter((s) => products.some((p) => p.series === s))
+  const shown = series === 'all' ? seriesList : seriesList.filter((s) => s === series)
+  const total = target ? target.priceJpy * form.quantity : 0
+  const filled = form.shipName.trim() && form.shipZip.trim() && form.shipAddress.trim() && form.shipPhone.trim()
+
+  return (
+    <main className="min-h-screen bg-gradient-to-br from-sky-50 to-blue-100 px-4 py-8">
+      <div className="max-w-2xl mx-auto">
+        <Link href="/booking" className="text-sm text-sky-700 hover:underline">
+          ← トップに戻る
+        </Link>
+        <h1 className="text-2xl font-bold text-gray-800 mt-3 mb-1">機体販売ショップ</h1>
+        <p className="text-sm text-gray-600 mb-4">
+          ドローン本体とセットを販売しています。お支払いは銀行振込のみです。ご購入金額の1%をポイントでお付けします。
+        </p>
+
+        {!data ? (
+          <p className="text-gray-500 text-sm">読み込み中...</p>
+        ) : !data.visible ? (
+          <p className="text-gray-600 text-sm text-center py-10 bg-white rounded-2xl border border-dashed border-gray-300">
+            機体販売ショップは準備中です。
+          </p>
+        ) : (
+          <>
+            {!data.open && (
+              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-4">
+                公開前の確認用の表示です。一般の会員にはまだ見えていません。
+              </p>
+            )}
+            {data.points !== null && (
+              <p className="text-sm text-gray-700 bg-white rounded-xl border border-sky-200 px-4 py-3 mb-4">
+                現在のポイント: <span className="font-bold text-sky-700">{data.points.toLocaleString('ja-JP')}</span> ポイント
+              </p>
+            )}
+
+            {data.orders.length > 0 && (
+              <div className="bg-white rounded-2xl shadow-sm p-4 mb-5">
+                <h2 className="font-bold text-gray-800 mb-2 text-sm">ご注文の履歴</h2>
+                <ul className="divide-y divide-gray-100 text-sm">
+                  {data.orders.map((o) => (
+                    <li key={o.id}>
+                      <Link href={`/booking/drones/order/${o.id}`} className="flex items-center justify-between gap-3 py-2 hover:bg-sky-50">
+                        <span className="text-gray-800">
+                          {o.productName} × {o.quantity}
+                          <span className="block text-xs text-gray-500">{yen(o.totalJpy)}</span>
+                        </span>
+                        <span className="shrink-0 text-xs text-sky-700">{STATUS_LABEL[o.status]} ›</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2 mb-4">
+              {['all', ...seriesList].map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  onClick={() => setSeries(s)}
+                  className={`text-sm px-3 py-1.5 rounded-full border ${
+                    series === s ? 'bg-sky-600 text-white border-sky-600' : 'bg-white text-gray-700 border-gray-300 hover:bg-sky-50'
+                  }`}
+                >
+                  {s === 'all' ? 'すべて' : s}
+                </button>
+              ))}
+            </div>
+
+            {shown.map((s) => (
+              <section key={s} className="mb-6">
+                <h2 className="font-bold text-gray-800 mb-2">{s}</h2>
+                <div className="space-y-2">
+                  {products
+                    .filter((p) => p.series === s)
+                    .map((p) => (
+                      <div key={p.id} className="bg-white rounded-xl shadow-sm p-4 flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-gray-800 break-words">{p.name}</p>
+                          <p className="text-sky-700 font-bold">
+                            {yen(p.priceJpy)}
+                            <span className="text-xs font-normal text-gray-500">（税込）</span>
+                          </p>
+                          <p className="text-xs text-gray-500">{pointsFor(p.priceJpy).toLocaleString('ja-JP')}ポイント付与</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openOrder(p)}
+                          className="shrink-0 bg-sky-600 text-white text-sm font-semibold px-4 py-2 rounded-lg hover:bg-sky-700"
+                        >
+                          注文する
+                        </button>
+                      </div>
+                    ))}
+                </div>
+              </section>
+            ))}
+            {products.length === 0 && (
+              <p className="text-gray-500 text-sm text-center py-8 bg-white rounded-2xl border border-dashed border-gray-300">
+                現在、販売中の商品はありません
+              </p>
+            )}
+
+            <ul className="text-xs text-gray-500 list-disc pl-4 space-y-1 mt-2">
+              <li>お支払いは銀行振込のみです（お振込期限は7日以内・振込手数料はお客様のご負担）。</li>
+              <li>ポイントは、ご入金の確認後に付与します（ご購入金額の1%・1円未満切り捨て）。</li>
+              <li>発送の時期は、ご入金の確認後にメールでお知らせします。</li>
+            </ul>
+          </>
+        )}
+      </div>
+
+      {target && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center px-4 z-50" onClick={() => !busy && setTarget(null)}>
+          <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-md max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <h2 className="font-bold text-gray-800 mb-1">ご注文の内容</h2>
+            <p className="text-sm text-gray-600 mb-3">{target.name}</p>
+
+            <label className="block text-sm text-gray-700 mb-3">
+              数量
+              <select
+                value={form.quantity}
+                onChange={(e) => setForm({ ...form, quantity: Number(e.target.value) })}
+                className={`${input} mt-1`}
+              >
+                {Array.from({ length: MAX_QUANTITY }, (_, i) => i + 1).map((n) => (
+                  <option key={n} value={n}>
+                    {n}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <p className="text-sm font-semibold text-gray-800 mb-2">お届け先</p>
+            <div className="space-y-2 mb-3">
+              <input className={input} placeholder="お名前（法人の場合は法人名とご担当者名）" value={form.shipName} onChange={(e) => setForm({ ...form, shipName: e.target.value })} autoComplete="name" />
+              <input className={input} placeholder="郵便番号（例: 489-0000）" inputMode="numeric" value={form.shipZip} onChange={(e) => setForm({ ...form, shipZip: e.target.value })} autoComplete="postal-code" />
+              <input className={input} placeholder="住所（都道府県から建物名まで）" value={form.shipAddress} onChange={(e) => setForm({ ...form, shipAddress: e.target.value })} autoComplete="street-address" />
+              <input className={input} placeholder="電話番号" inputMode="tel" value={form.shipPhone} onChange={(e) => setForm({ ...form, shipPhone: e.target.value })} autoComplete="tel" />
+              <textarea className={input} rows={2} placeholder="連絡事項（任意）" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+            </div>
+
+            <div className="bg-sky-50 border border-sky-200 rounded-xl px-4 py-3 mb-3 text-sm">
+              <p className="text-gray-700">
+                合計 <span className="text-sky-700 font-bold text-lg">{yen(total)}</span>（税込）
+              </p>
+              <p className="text-gray-600">付与予定: {pointsFor(total).toLocaleString('ja-JP')}ポイント</p>
+              <p className="text-gray-600">お支払い方法: 銀行振込</p>
+            </div>
+
+            {error && <p className="text-sm text-red-600 mb-3">{error}</p>}
+            <button
+              type="button"
+              disabled={busy || !filled}
+              onClick={submit}
+              className="w-full bg-sky-600 text-white font-semibold py-3 rounded-lg hover:bg-sky-700 disabled:opacity-50"
+            >
+              {busy ? '送信中...' : '🏦 銀行振込で注文する'}
+            </button>
+            <p className="text-xs text-gray-500 mt-3">
+              次の画面とメールで振込先口座をご案内します。ご入金の確認（通常1〜3営業日）のあと、発送についてご連絡します。
+            </p>
+            <button type="button" disabled={busy} onClick={() => setTarget(null)} className="w-full text-sm text-gray-500 hover:text-gray-700 mt-3 py-1">
+              キャンセル
+            </button>
+          </div>
+        </div>
+      )}
+    </main>
+  )
+}

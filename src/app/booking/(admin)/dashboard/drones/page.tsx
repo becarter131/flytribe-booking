@@ -1,0 +1,327 @@
+'use client'
+
+import { useCallback, useEffect, useState } from 'react'
+import Link from 'next/link'
+import { SERIES_ORDER } from '@/lib/drones'
+
+// 機体販売ショップの管理（管理者用）。
+// 認証はダッシュボードと同じ sessionStorage のセッショントークンを使う
+
+interface Product {
+  id: string
+  djiId: number | null
+  ean: string | null
+  name: string
+  series: string
+  listPriceJpy: number
+  priceJpy: number
+  isActive: boolean
+}
+interface Order {
+  id: string
+  status: 'pending' | 'paid' | 'shipped' | 'cancelled'
+  productName: string
+  quantity: number
+  totalJpy: number
+  points: number
+  orderedAt: string
+  deadline: string
+  overdue: boolean
+  paidAt: string | null
+  shippedAt: string | null
+  shipName: string
+  shipZip: string
+  shipAddress: string
+  shipPhone: string
+  note: string | null
+  userName: string
+  companyName: string | null
+  email: string | null
+}
+interface Data {
+  isOpen: boolean
+  products: Product[]
+  orders: Order[]
+}
+
+const yen = (n: number) => `${n.toLocaleString('ja-JP')}円`
+const day = (iso: string) => {
+  const d = new Date(new Date(iso).getTime() + 9 * 3600 * 1000)
+  return `${d.getUTCMonth() + 1}/${d.getUTCDate()}`
+}
+const STATUS: Record<Order['status'], [string, string]> = {
+  pending: ['振込待ち', 'bg-amber-100 text-amber-800'],
+  paid: ['入金確認済み・未発送', 'bg-sky-100 text-sky-800'],
+  shipped: ['発送済み', 'bg-green-100 text-green-800'],
+  cancelled: ['取り消し', 'bg-gray-100 text-gray-600'],
+}
+
+export default function DronesAdminPage() {
+  const [token, setToken] = useState<string | null>(null)
+  const [checked, setChecked] = useState(false)
+  const [data, setData] = useState<Data | null>(null)
+  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [prices, setPrices] = useState<Record<string, string>>({})
+
+  const fetchData = useCallback(async (t: string): Promise<Data | 'denied' | null> => {
+    const res = await fetch('/api/admin/ft/drones', { headers: { Authorization: `Bearer ${t}` }, cache: 'no-store' })
+    if (res.status === 401) return 'denied'
+    return res.ok ? ((await res.json()) as Data) : null
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    const run = async () => {
+      const saved = sessionStorage.getItem('adminPassword')
+      const d = saved ? await fetchData(saved) : null
+      if (!active) return
+      if (d === 'denied') {
+        sessionStorage.removeItem('adminPassword')
+        setToken(null)
+      } else {
+        setToken(saved)
+        if (d) setData(d)
+      }
+      setChecked(true)
+    }
+    void run()
+    return () => {
+      active = false
+    }
+  }, [fetchData])
+
+  const act = async (body: Record<string, unknown>, done: string) => {
+    if (!token) return
+    setBusy(true)
+    setMessage(null)
+    const res = await fetch('/api/admin/ft/drones', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    })
+    const json = (await res.json().catch(() => ({}))) as { error?: string; points?: number }
+    setBusy(false)
+    if (!res.ok) {
+      setMessage({ ok: false, text: json.error ?? '保存できませんでした' })
+    } else {
+      setMessage({ ok: true, text: json.points !== undefined ? `${done}（${json.points.toLocaleString('ja-JP')}ポイントを付与）` : done })
+    }
+    const d = await fetchData(token)
+    if (d && d !== 'denied') setData(d)
+  }
+
+  const savePrice = (p: Product) => {
+    const n = Number((prices[p.id] ?? '').replace(/[,\s円]/g, ''))
+    if (!Number.isInteger(n) || n < 1) {
+      setMessage({ ok: false, text: '価格は1円以上の整数で入れてください' })
+      return
+    }
+    void act({ action: 'product', productId: p.id, priceJpy: n }, `${p.name} の価格を ${yen(n)} にしました`).then(() =>
+      setPrices((s) => {
+        const next = { ...s }
+        delete next[p.id]
+        return next
+      })
+    )
+  }
+
+  if (!checked) return <main className="p-6 text-sm text-gray-500">読み込み中です…</main>
+  if (!token) {
+    return (
+      <main className="min-h-screen bg-gray-50 flex items-center justify-center px-4">
+        <div className="bg-white rounded-2xl shadow-sm p-8 text-center text-sm">
+          <p>管理画面にログインしてから開いてください。</p>
+          <Link href="/booking/dashboard" className="inline-block mt-3 text-sky-700 underline">
+            管理画面へ
+          </Link>
+        </div>
+      </main>
+    )
+  }
+
+  const orders = data?.orders ?? []
+  const groups: [string, Order[]][] = [
+    ['振込待ち', orders.filter((o) => o.status === 'pending').reverse()],
+    ['入金確認済み・未発送', orders.filter((o) => o.status === 'paid').reverse()],
+    ['発送済み・取り消し（直近90日）', orders.filter((o) => o.status === 'shipped' || o.status === 'cancelled')],
+  ]
+  const products = data?.products ?? []
+
+  return (
+    <main className="min-h-screen bg-gray-50 px-4 py-8">
+      <div className="max-w-3xl mx-auto">
+        <Link href="/booking/dashboard" className="text-sm text-sky-700 hover:underline">
+          ← 管理画面へ
+        </Link>
+        <h1 className="text-2xl font-bold text-gray-800 mt-3 mb-4">🛒 機体販売</h1>
+
+        {message && (
+          <p className={`text-sm rounded-lg px-3 py-2 mb-4 ${message.ok ? 'bg-green-50 text-green-800' : 'bg-red-50 text-red-700'}`}>{message.text}</p>
+        )}
+
+        {data && (
+          <section className="bg-white rounded-2xl shadow-sm p-5 mb-6">
+            <h2 className="font-bold text-gray-800 mb-2">ショップの公開</h2>
+            <p className="text-sm text-gray-700 mb-3">
+              いまは <span className="font-bold">{data.isOpen ? '公開中' : '非公開（準備中）'}</span> です。
+              {!data.isOpen && '非公開の間は、時間貸しの試作を使える会員にだけ商品が見えます。'}
+            </p>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (data.isOpen || window.confirm('機体販売ショップを公開します。すべての会員が注文できるようになります。よろしいですか？')) {
+                  void act({ action: 'setOpen', isOpen: !data.isOpen }, data.isOpen ? '非公開にしました' : '公開しました')
+                }
+              }}
+              className={`text-sm font-semibold px-4 py-2 rounded-lg disabled:opacity-50 ${
+                data.isOpen ? 'border border-gray-300 text-gray-700 hover:bg-gray-50' : 'bg-sky-600 text-white hover:bg-sky-700'
+              }`}
+            >
+              {data.isOpen ? '非公開にする' : '公開する'}
+            </button>
+            <p className="text-xs text-gray-500 mt-2">
+              会員向けの画面: <Link href="/booking/drones" className="text-sky-700 underline">/booking/drones</Link>
+            </p>
+          </section>
+        )}
+
+        {groups.map(([title, list]) => (
+          <section key={title} className="bg-white rounded-2xl shadow-sm p-5 mb-6">
+            <h2 className="font-bold text-gray-800 mb-3">
+              {title}（{list.length}件）
+            </h2>
+            {list.length === 0 && <p className="text-sm text-gray-500">ありません</p>}
+            <div className="space-y-3">
+              {list.map((o) => (
+                <div key={o.id} className="border border-gray-200 rounded-xl p-3 text-sm">
+                  <div className="flex flex-wrap items-center gap-2 mb-1">
+                    <span className={`text-xs px-2 py-0.5 rounded-full ${STATUS[o.status][1]}`}>{STATUS[o.status][0]}</span>
+                    {o.overdue && <span className="text-xs px-2 py-0.5 rounded-full bg-red-100 text-red-700">期限切れ</span>}
+                    <span className="text-xs text-gray-500">
+                      注文 {day(o.orderedAt)}
+                      {o.status === 'pending' && ` ／ 期限 ${day(o.deadline)}`}
+                      {o.paidAt && ` ／ 入金確認 ${day(o.paidAt)}`}
+                      {o.shippedAt && ` ／ 発送 ${day(o.shippedAt)}`}
+                    </span>
+                  </div>
+                  <p className="font-semibold text-gray-800 break-words">
+                    {o.productName} × {o.quantity}
+                  </p>
+                  <p className="text-gray-800">
+                    {yen(o.totalJpy)}
+                    {o.status !== 'pending' && o.status !== 'cancelled' && (
+                      <span className="text-xs text-gray-500">（{o.points.toLocaleString('ja-JP')}ポイント付与）</span>
+                    )}
+                  </p>
+                  <p className="text-gray-600 break-words">
+                    注文者: {o.userName}
+                    {o.companyName && `（${o.companyName}）`} {o.email}
+                  </p>
+                  <p className="text-gray-600 break-words">
+                    お届け先: {o.shipName} 様 〒{o.shipZip} {o.shipAddress} ／ {o.shipPhone}
+                  </p>
+                  {o.note && <p className="text-gray-600 break-words">連絡事項: {o.note}</p>}
+                  {(o.status === 'pending' || o.status === 'paid') && (
+                    <div className="flex flex-wrap gap-2 mt-2">
+                      {o.status === 'pending' && (
+                        <>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              if (window.confirm(`${o.userName} 様からの ${yen(o.totalJpy)} の入金を確認済みにします。ポイントが付与され、メールが送られます。`)) {
+                                void act({ action: 'confirm', orderId: o.id }, '入金確認済みにしました')
+                              }
+                            }}
+                            className="bg-sky-600 text-white font-semibold px-3 py-1.5 rounded-lg hover:bg-sky-700 disabled:opacity-50"
+                          >
+                            入金確認済み
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              if (window.confirm('この注文を取り消します。注文者へメールが送られます。')) {
+                                void act({ action: 'cancel', orderId: o.id }, '注文を取り消しました')
+                              }
+                            }}
+                            className="border border-gray-300 text-gray-700 px-3 py-1.5 rounded-lg hover:bg-gray-50 disabled:opacity-50"
+                          >
+                            取り消す
+                          </button>
+                        </>
+                      )}
+                      {o.status === 'paid' && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => {
+                            if (window.confirm('発送済みにします。注文者へメールが送られます。')) {
+                              void act({ action: 'ship', orderId: o.id }, '発送済みにしました')
+                            }
+                          }}
+                          className="bg-sky-600 text-white font-semibold px-3 py-1.5 rounded-lg hover:bg-sky-700 disabled:opacity-50"
+                        >
+                          発送済みにする
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </section>
+        ))}
+
+        <section className="bg-white rounded-2xl shadow-sm p-5">
+          <h2 className="font-bold text-gray-800 mb-1">商品（{products.length}点）</h2>
+          <p className="text-xs text-gray-500 mb-3">
+            価格は税込です。「公式の定価」は取り込んだ日（2026年12月21日）の DJI 公式ストアの価格で、自動では更新されません。
+          </p>
+          {SERIES_ORDER.filter((s) => products.some((p) => p.series === s)).map((s) => (
+            <div key={s} className="mb-4">
+              <h3 className="font-semibold text-gray-700 text-sm mb-1">{s}</h3>
+              <div className="divide-y divide-gray-100">
+                {products
+                  .filter((p) => p.series === s)
+                  .map((p) => (
+                    <div key={p.id} className={`py-2 text-sm ${p.isActive ? '' : 'opacity-60'}`}>
+                      <p className="text-gray-800 break-words">{p.name}</p>
+                      <p className="text-xs text-gray-500">
+                        公式の定価 {yen(p.listPriceJpy)} ／ 商品ID {p.djiId ?? '—'} ／ EAN {p.ean ?? 'なし（セット品）'}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2 mt-1">
+                        <input
+                          inputMode="numeric"
+                          value={prices[p.id] ?? String(p.priceJpy)}
+                          onChange={(e) => setPrices({ ...prices, [p.id]: e.target.value })}
+                          className="w-32 border border-gray-300 rounded-lg px-2 py-1 text-gray-900 bg-white"
+                          aria-label={`${p.name} の販売価格`}
+                        />
+                        <span className="text-xs text-gray-500">円</span>
+                        {prices[p.id] !== undefined && prices[p.id] !== String(p.priceJpy) && (
+                          <button type="button" disabled={busy} onClick={() => savePrice(p)} className="bg-sky-600 text-white px-3 py-1 rounded-lg disabled:opacity-50">
+                            保存
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void act({ action: 'product', productId: p.id, isActive: !p.isActive }, `${p.name} を${p.isActive ? '掲載から外しました' : '掲載しました'}`)}
+                          className="border border-gray-300 text-gray-700 px-3 py-1 rounded-lg hover:bg-gray-50 disabled:opacity-50"
+                        >
+                          {p.isActive ? '掲載中（外す）' : '掲載していない（載せる）'}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          ))}
+        </section>
+      </div>
+    </main>
+  )
+}

@@ -1079,6 +1079,9 @@ export default function DashboardPage() {
                 🧭 経営方針
               </Link>
             )}
+            <Link href="/booking/dashboard/drones" className="text-sky-600 hover:underline">
+              🛒 機体販売
+            </Link>
             <Link href="/booking/dashboard/hourly" className="text-sky-600 hover:underline">
               ⏱ 時間貸し（試作）
             </Link>

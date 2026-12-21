@@ -1,0 +1,188 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
+import { supabaseAdmin } from '@/lib/supabase'
+import { requireAdmin } from '@/lib/admin-auth'
+import { mailBody, sendMail } from '@/lib/notify'
+import { SITE_URL } from '@/lib/site'
+
+// 機体販売ショップの管理（管理者用）:
+// 注文の入金確認（ポイント付与）・発送済み・取り消し、商品の価格と掲載、ショップの公開
+
+interface UserRef {
+  name: string
+  email: string
+  phone: string | null
+  company_name: string | null
+}
+const userOf = (u: unknown): UserRef | null => (Array.isArray(u) ? u[0] : u) as UserRef | null
+const yen = (n: number) => `${n.toLocaleString('ja-JP')}円（税込）`
+
+export async function GET(req: NextRequest) {
+  const denied = await requireAdmin(req)
+  if (denied) return denied
+
+  const since = new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString()
+  const [{ data: shop }, { data: products, error }, { data: orders }] = await Promise.all([
+    supabaseAdmin.from('ft_drone_shop').select('is_open').eq('id', 1).maybeSingle(),
+    supabaseAdmin
+      .from('ft_drone_products')
+      .select('id, dji_id, ean, name, series, list_price_jpy, price_jpy, is_active')
+      .order('sort'),
+    supabaseAdmin
+      .from('ft_drone_orders')
+      .select(
+        'id, status, product_name, quantity, total_jpy, points, created_at, transfer_deadline, paid_at, shipped_at, ship_name, ship_zip, ship_address, ship_phone, note, user:ft_users(name, email, phone, company_name)'
+      )
+      .or(`status.in.(pending,paid),created_at.gte.${since}`)
+      .order('created_at', { ascending: false })
+      .limit(200),
+  ])
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+
+  const now = Date.now()
+  return NextResponse.json({
+    isOpen: shop?.is_open === true,
+    products: (products ?? []).map((p) => ({
+      id: p.id,
+      djiId: p.dji_id,
+      ean: p.ean,
+      name: p.name,
+      series: p.series,
+      listPriceJpy: p.list_price_jpy,
+      priceJpy: p.price_jpy,
+      isActive: p.is_active,
+    })),
+    orders: (orders ?? []).map((o) => {
+      const user = userOf(o.user)
+      return {
+        id: o.id,
+        status: o.status,
+        productName: o.product_name,
+        quantity: o.quantity,
+        totalJpy: o.total_jpy,
+        points: o.points,
+        orderedAt: o.created_at,
+        deadline: o.transfer_deadline,
+        overdue: o.status === 'pending' && new Date(o.transfer_deadline).getTime() < now,
+        paidAt: o.paid_at,
+        shippedAt: o.shipped_at,
+        shipName: o.ship_name,
+        shipZip: o.ship_zip,
+        shipAddress: o.ship_address,
+        shipPhone: o.ship_phone,
+        note: o.note,
+        userName: user?.name ?? '不明',
+        companyName: user?.company_name ?? null,
+        email: user?.email ?? null,
+      }
+    }),
+  })
+}
+
+const actionSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('confirm'), orderId: z.uuid() }),
+  z.object({ action: z.literal('ship'), orderId: z.uuid() }),
+  z.object({ action: z.literal('cancel'), orderId: z.uuid() }),
+  z.object({ action: z.literal('setOpen'), isOpen: z.boolean() }),
+  z.object({
+    action: z.literal('product'),
+    productId: z.uuid(),
+    priceJpy: z.number().int().min(1).max(100_000_000).optional(),
+    isActive: z.boolean().optional(),
+  }),
+])
+
+const ORDER_COLUMNS = 'id, product_name, quantity, total_jpy, points, user:ft_users(name, email, phone, company_name)'
+
+export async function POST(req: NextRequest) {
+  const denied = await requireAdmin(req)
+  if (denied) return denied
+  const parsed = actionSchema.safeParse(await req.json().catch(() => null))
+  if (!parsed.success) return NextResponse.json({ error: '入力内容を確認してください' }, { status: 400 })
+  const a = parsed.data
+
+  if (a.action === 'setOpen') {
+    const { error } = await supabaseAdmin.from('ft_drone_shop').update({ is_open: a.isOpen }).eq('id', 1)
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ ok: true })
+  }
+
+  if (a.action === 'product') {
+    const patch: Record<string, unknown> = {}
+    if (a.priceJpy !== undefined) patch.price_jpy = a.priceJpy
+    if (a.isActive !== undefined) patch.is_active = a.isActive
+    if (Object.keys(patch).length === 0) return NextResponse.json({ ok: true })
+    const { error } = await supabaseAdmin.from('ft_drone_products').update(patch).eq('id', a.productId)
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ ok: true })
+  }
+
+  const already = NextResponse.json({ error: 'この注文はすでに処理されています。画面を更新してください' }, { status: 409 })
+
+  // 入金確認: 入金済みへの変更とポイントの付与を、データベース側の1つの処理で行う
+  if (a.action === 'confirm') {
+    const { data: result, error } = await supabaseAdmin.rpc('ft_drone_confirm', { p_order: a.orderId })
+    if (error) {
+      if (error.message.includes('すでに処理')) return already
+      return NextResponse.json({ error: error.message }, { status: 500 })
+    }
+    const points = (result as { points?: number } | null)?.points ?? 0
+    const { data: order } = await supabaseAdmin.from('ft_drone_orders').select(ORDER_COLUMNS).eq('id', a.orderId).maybeSingle()
+    const user = userOf(order?.user)
+    if (order && user?.email) {
+      await sendMail(
+        user.email,
+        '【フライトライブ】ご入金を確認しました（機体のご注文）',
+        mailBody([
+          `${user.name} 様`,
+          '',
+          'ご入金を確認しました。ありがとうございます。',
+          '発送しましたら、あらためてメールでお知らせします。',
+          '',
+          `商品: ${order.product_name} × ${order.quantity}`,
+          `金額: ${yen(order.total_jpy)}`,
+          `付与したポイント: ${points.toLocaleString('ja-JP')}ポイント`,
+          '',
+          `ご注文の状況: ${SITE_URL}/booking/drones/order/${order.id}`,
+        ])
+      ).catch(console.error)
+    }
+    return NextResponse.json({ ok: true, points })
+  }
+
+  // 発送済み（入金確認済みの注文だけ）/ 取り消し（振込待ちの注文だけ）
+  const from = a.action === 'ship' ? 'paid' : 'pending'
+  const { data: order, error } = await supabaseAdmin
+    .from('ft_drone_orders')
+    .update(a.action === 'ship' ? { status: 'shipped', shipped_at: new Date().toISOString() } : { status: 'cancelled' })
+    .eq('id', a.orderId)
+    .eq('status', from)
+    .select(ORDER_COLUMNS)
+    .maybeSingle()
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (!order) return already
+
+  const user = userOf(order.user)
+  if (user?.email) {
+    const item = `${order.product_name} × ${order.quantity}`
+    await sendMail(
+      user.email,
+      a.action === 'ship' ? '【フライトライブ】商品を発送しました' : '【フライトライブ】ご注文を取り消しました',
+      mailBody(
+        a.action === 'ship'
+          ? [`${user.name} 様`, '', 'ご注文の商品を発送しました。到着までしばらくお待ちください。', '', `商品: ${item}`]
+          : [
+              `${user.name} 様`,
+              '',
+              '機体のご注文を取り消しましたのでお知らせします。',
+              '',
+              `商品: ${item}`,
+              `金額: ${yen(order.total_jpy)}`,
+              '',
+              'すでにお振込み済みの場合や、お心当たりのない場合は、お手数ですがお問い合わせフォームからご連絡ください。',
+            ]
+      )
+    ).catch(console.error)
+  }
+  return NextResponse.json({ ok: true })
+}
