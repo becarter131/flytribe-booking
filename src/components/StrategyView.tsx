@@ -27,6 +27,8 @@ function inline(text: string): ReactNode {
   )
 }
 
+const DETAIL_MARK = '\n# 全体の整理\n'
+
 interface Item {
   text: string
   children: string[]
@@ -141,6 +143,10 @@ function render(body: string): ReactNode[] {
 
 export default function StrategyView({ data, back }: { data: StrategyData; back: boolean }) {
   const [copied, setCopied] = useState(false)
+  // 「# 全体の整理」より後ろは詳しい内容。ふだんは折りたたんでおく（コピーには全文を含める）
+  const cut = data.body.indexOf(DETAIL_MARK)
+  const top = cut < 0 ? data.body : data.body.slice(0, cut)
+  const detail = cut < 0 ? '' : data.body.slice(cut + DETAIL_MARK.length)
 
   const copy = async () => {
     const head = `以下は、株式会社フライトライブと ComeToKnow の経営方針（${data.updatedAt ? day(data.updatedAt) : ''}版）です。この内容を前提に相談に乗ってください。\n\n`
@@ -177,8 +183,14 @@ export default function StrategyView({ data, back }: { data: StrategyData; back:
           </button>
         </div>
         <article className="bg-white rounded-2xl shadow-sm px-5 py-4 text-[15px] leading-relaxed text-gray-700">
-          {data.body ? render(data.body) : <p>まだ内容がありません。</p>}
+          {top ? render(top) : <p>まだ内容がありません。</p>}
         </article>
+        {detail && (
+          <details className="bg-white rounded-2xl shadow-sm px-5 py-4 mt-5 text-[15px] leading-relaxed text-gray-700">
+            <summary className="cursor-pointer font-bold text-gray-900">全体の整理（詳しい内容を開く）</summary>
+            {render(detail)}
+          </details>
+        )}
         <section className="bg-white rounded-2xl shadow-sm px-5 py-4 mt-5 text-sm text-gray-700">
           <h2 className="font-bold text-gray-900 mb-2">更新の記録</h2>
           <ul className="space-y-1">
