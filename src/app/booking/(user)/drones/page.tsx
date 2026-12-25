@@ -24,6 +24,7 @@ interface MyOrder {
 interface Data {
   open: boolean
   visible: boolean
+  loggedIn: boolean
   points: number | null
   products: Product[]
   orders: MyOrder[]
@@ -109,12 +110,21 @@ export default function DroneShopPage() {
         ) : !data.visible ? (
           <p className="text-gray-600 text-sm text-center py-10 bg-white rounded-2xl border border-dashed border-gray-300">
             機体販売ショップは準備中です。
+            {!data.loggedIn && (
+              <span className="block mt-2">
+                ご案内を受けた方は、
+                <Link href="/booking/login" className="text-sky-700 underline">
+                  ログイン
+                </Link>
+                してからこのページを開いてください。
+              </span>
+            )}
           </p>
         ) : (
           <>
             {!data.open && (
               <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-4">
-                公開前の確認用の表示です。一般の会員にはまだ見えていません。
+                このページは、ご案内した方にだけ表示しています。
               </p>
             )}
             {data.points !== null && (

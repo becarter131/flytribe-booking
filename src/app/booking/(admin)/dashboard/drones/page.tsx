@@ -38,8 +38,16 @@ interface Order {
   companyName: string | null
   email: string | null
 }
+interface Member {
+  id: string
+  name: string
+  email: string
+  companyName: string | null
+  allowed: boolean
+}
 interface Data {
   isOpen: boolean
+  users: Member[]
   products: Product[]
   orders: Order[]
 }
@@ -63,6 +71,7 @@ export default function DronesAdminPage() {
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [prices, setPrices] = useState<Record<string, string>>({})
+  const [query, setQuery] = useState('')
 
   const fetchData = useCallback(async (t: string): Promise<Data | 'denied' | null> => {
     const res = await fetch('/api/admin/ft/drones', { headers: { Authorization: `Bearer ${t}` }, cache: 'no-store' })
@@ -165,7 +174,7 @@ export default function DronesAdminPage() {
             <h2 className="font-bold text-gray-800 mb-2">ショップの公開</h2>
             <p className="text-sm text-gray-700 mb-3">
               いまは <span className="font-bold">{data.isOpen ? '公開中' : '非公開（準備中）'}</span> です。
-              {!data.isOpen && '非公開の間は、時間貸しの試作を使える会員にだけ商品が見えます。'}
+              {!data.isOpen && '非公開の間は、下の「見せる会員」で許可した会員にだけ商品が見えます。'}
             </p>
             <button
               type="button"
@@ -184,6 +193,48 @@ export default function DronesAdminPage() {
             <p className="text-xs text-gray-500 mt-2">
               会員向けの画面: <Link href="/booking/drones" className="text-sky-700 underline">/booking/drones</Link>
             </p>
+          </section>
+        )}
+
+        {data && !data.isOpen && (
+          <section className="bg-white rounded-2xl shadow-sm p-5 mb-6">
+            <h2 className="font-bold text-gray-800 mb-1">見せる会員（{data.users.filter((u) => u.allowed).length}人）</h2>
+            <p className="text-xs text-gray-500 mb-3">
+              許可した会員は、ログインした状態で /booking/drones を開くと商品が見え、注文できます。先に会員登録をしてもらってください。
+            </p>
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="名前・メールアドレスで探す"
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-gray-900 bg-white text-sm mb-2"
+            />
+            <div className="divide-y divide-gray-100 max-h-80 overflow-y-auto">
+              {data.users
+                .filter((u) => {
+                  const q = query.trim().toLowerCase()
+                  return q ? `${u.name} ${u.companyName ?? ''} ${u.email}`.toLowerCase().includes(q) : true
+                })
+                .sort((a, b) => Number(b.allowed) - Number(a.allowed))
+                .map((u) => (
+                  <div key={u.id} className="py-2 flex items-center justify-between gap-3 text-sm">
+                    <span className="min-w-0 break-words text-gray-800">
+                      {u.name}
+                      {u.companyName && `（${u.companyName}）`}
+                      <span className="block text-xs text-gray-500 break-all">{u.email}</span>
+                    </span>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void act({ action: 'buyer', userId: u.id, allowed: !u.allowed }, `${u.name} 様を${u.allowed ? '対象から外しました' : '見せる会員にしました'}`)}
+                      className={`shrink-0 px-3 py-1 rounded-lg disabled:opacity-50 ${
+                        u.allowed ? 'bg-green-100 text-green-800 border border-green-300' : 'border border-gray-300 text-gray-700 hover:bg-gray-50'
+                      }`}
+                    >
+                      {u.allowed ? '✓ 見せている（外す）' : '見せる'}
+                    </button>
+                  </div>
+                ))}
+            </div>
           </section>
         )}
 

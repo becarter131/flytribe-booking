@@ -19,7 +19,7 @@ function ownerSnapshot(): boolean {
   return sessionStorage.getItem('ftIsOwner') === '1'
 }
 
-const UPDATED = '2026-12-21'
+const UPDATED = '2026-12-25'
 
 // ownerOnly: true の章はオーナーのみ表示（技術情報）。
 // 管理者には業務に必要な章（要件定義・機能仕様・運用マニュアル）だけを表示する
@@ -678,6 +678,7 @@ export default function SpecPage() {
           <table className={TABLE_CLS}>
             <tbody>
               {[
+                ['2026-12-25', '機体販売ショップを、公開前でも指定した会員にだけ見せられるようにした。会員ごとの印 ft_users.drone_buyer を追加（時間貸しの試作の印 hourly_tester とは別）。管理画面「🛒 機体販売」の「見せる会員」で切り替える。非公開の間は、この印のある会員がログインしたときだけ商品が見え、注文できる'],
                 ['2026-12-21', '機体販売ショップを追加（/booking/drones・公開前は非公開）。DJI 公式ストアの定価をもとにドローン本体とセット51点を ft_drone_products に登録。支払いは銀行振込のみ（クレジットカードなし）、1注文＝1商品×数量（最大5）、お届け先を入力。注文は ft_drone_orders、振込待ち→入金確認済み→発送済み（または取り消し）。管理画面「🛒 機体販売」（/booking/dashboard/drones）で入金確認を押すと、購入金額の1%（1円未満切り捨て）を ft_point_ledger に kind=purchase で付与する（ft_drone_confirm が状態の変更と付与を1つの処理で行い、同じ注文には2回付かない）。商品の価格と掲載、ショップの公開もこの画面で切り替える。非公開の間は hourly_tester の会員にだけ商品が見える'],
                 ['2026-12-21', '経営方針にログイン不要の直リンクを追加（/hoshin/<鍵>）。URL の末尾の鍵を知っている人だけが読め、鍵が違えば「ページがありません」になる。鍵そのものは保存せず、ハッシュだけを ft_strategy_keys に置く（is_active を false にすればそのリンクを止められる）。検索に出さない設定。表示は管理画面のページと共通の部品 StrategyView'],
                 ['2026-12-21', '経営方針のページを追加（/booking/dashboard/strategy・オーナー専用。管理画面の上部に「🧭 経営方針」のリンク、オーナーにだけ表示）。本文はデータベースの ft_strategy_docs にだけ置き、コードには書かない（このリポジトリは公開のため）。更新のたびに1行足し、最新の行を表示する。読み出しは /api/admin/ft/strategy（オーナーの認証が必要）。「ChatGPT用にコピー」で全文をコピーできる'],

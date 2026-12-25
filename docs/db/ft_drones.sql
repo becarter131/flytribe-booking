@@ -83,3 +83,7 @@ revoke all on function ft_drone_confirm(uuid) from public, anon, authenticated;
 grant execute on function ft_drone_confirm(uuid) to service_role;
 
 notify pgrst, 'reload schema';
+
+-- 公開前に、機体販売ショップを見て注文できる会員の印（時間貸しの試作の印とは別）
+alter table ft_users add column if not exists drone_buyer boolean not null default false;
+notify pgrst, 'reload schema';

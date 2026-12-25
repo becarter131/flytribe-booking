@@ -6,7 +6,7 @@ import { mailBody, sendMail } from '@/lib/notify'
 import { SITE_URL } from '@/lib/site'
 
 // 機体販売ショップの管理（管理者用）:
-// 注文の入金確認（ポイント付与）・発送済み・取り消し、商品の価格と掲載、ショップの公開
+// 注文の入金確認（ポイント付与）・発送済み・取り消し、商品の価格と掲載、ショップの公開、公開前に見せる会員の指定
 
 interface UserRef {
   name: string
@@ -22,7 +22,7 @@ export async function GET(req: NextRequest) {
   if (denied) return denied
 
   const since = new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString()
-  const [{ data: shop }, { data: products, error }, { data: orders }] = await Promise.all([
+  const [{ data: shop }, { data: products, error }, { data: orders }, { data: users }] = await Promise.all([
     supabaseAdmin.from('ft_drone_shop').select('is_open').eq('id', 1).maybeSingle(),
     supabaseAdmin
       .from('ft_drone_products')
@@ -36,12 +36,14 @@ export async function GET(req: NextRequest) {
       .or(`status.in.(pending,paid),created_at.gte.${since}`)
       .order('created_at', { ascending: false })
       .limit(200),
+    supabaseAdmin.from('ft_users').select('id, name, email, company_name, drone_buyer').order('created_at', { ascending: false }),
   ])
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
 
   const now = Date.now()
   return NextResponse.json({
     isOpen: shop?.is_open === true,
+    users: (users ?? []).map((u) => ({ id: u.id, name: u.name, email: u.email, companyName: u.company_name ?? null, allowed: u.drone_buyer === true })),
     products: (products ?? []).map((p) => ({
       id: p.id,
       djiId: p.dji_id,
@@ -84,6 +86,7 @@ const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('ship'), orderId: z.uuid() }),
   z.object({ action: z.literal('cancel'), orderId: z.uuid() }),
   z.object({ action: z.literal('setOpen'), isOpen: z.boolean() }),
+  z.object({ action: z.literal('buyer'), userId: z.uuid(), allowed: z.boolean() }),
   z.object({
     action: z.literal('product'),
     productId: z.uuid(),
@@ -103,6 +106,12 @@ export async function POST(req: NextRequest) {
 
   if (a.action === 'setOpen') {
     const { error } = await supabaseAdmin.from('ft_drone_shop').update({ is_open: a.isOpen }).eq('id', 1)
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ ok: true })
+  }
+
+  if (a.action === 'buyer') {
+    const { error } = await supabaseAdmin.from('ft_users').update({ drone_buyer: a.allowed }).eq('id', a.userId)
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     return NextResponse.json({ ok: true })
   }
