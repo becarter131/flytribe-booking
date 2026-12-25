@@ -87,3 +87,7 @@ notify pgrst, 'reload schema';
 -- 公開前に、機体販売ショップを見て注文できる会員の印（時間貸しの試作の印とは別）
 alter table ft_users add column if not exists drone_buyer boolean not null default false;
 notify pgrst, 'reload schema';
+
+-- 公開前の案内用リンクの鍵（/booking/drones?k=<鍵>）。このリンクを開いた人は商品を見て注文できる。
+-- 管理画面で作り直すと、前のリンクは使えなくなる
+alter table ft_drone_shop add column if not exists invite_key text;

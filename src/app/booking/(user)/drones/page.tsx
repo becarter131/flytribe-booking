@@ -30,6 +30,12 @@ interface Data {
   orders: MyOrder[]
 }
 
+const KEY_NAME = 'ftDroneKey'
+// ログイン・会員登録のあと、このページへ戻す
+const toLogin = (router: { push: (p: string) => void }) => {
+  sessionStorage.setItem('ftReturnTo', '/booking/drones')
+  router.push('/booking/login')
+}
 const yen = (n: number) => `${n.toLocaleString('ja-JP')}円`
 const input = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-gray-900 bg-white'
 
@@ -43,8 +49,15 @@ export default function DroneShopPage() {
   const [error, setError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
+    // 案内用リンクの鍵（?k=）は、ログインや会員登録をはさんでも使えるように端末に覚えておく
+    const fromUrl = new URLSearchParams(window.location.search).get('k')
+    if (fromUrl) localStorage.setItem(KEY_NAME, fromUrl)
+    const params = new URLSearchParams()
     const userId = localStorage.getItem('ftUserId')
-    const res = await fetch(`/api/ft/drones${userId ? `?userId=${userId}` : ''}`, { cache: 'no-store' })
+    const key = localStorage.getItem(KEY_NAME)
+    if (userId) params.set('userId', userId)
+    if (key) params.set('k', key)
+    const res = await fetch(`/api/ft/drones?${params}`, { cache: 'no-store' })
     if (res.ok) setData((await res.json()) as Data)
   }, [])
 
@@ -57,7 +70,7 @@ export default function DroneShopPage() {
 
   const openOrder = (p: Product) => {
     if (!localStorage.getItem('ftUserId')) {
-      router.push('/booking/login')
+      toLogin(router)
       return
     }
     setError(null)
@@ -74,7 +87,7 @@ export default function DroneShopPage() {
       const res = await fetch('/api/ft/drones', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId, productId: target.id, ...form }),
+        body: JSON.stringify({ userId, productId: target.id, ...form, key: localStorage.getItem(KEY_NAME) ?? undefined }),
       })
       const body = (await res.json().catch(() => ({}))) as { error?: string; orderId?: string }
       if (res.ok && body.orderId) {
@@ -112,11 +125,7 @@ export default function DroneShopPage() {
             機体販売ショップは準備中です。
             {!data.loggedIn && (
               <span className="block mt-2">
-                ご案内を受けた方は、
-                <Link href="/booking/login" className="text-sky-700 underline">
-                  ログイン
-                </Link>
-                してからこのページを開いてください。
+                ご案内を受けた方は、お送りしたリンクから開いてください。
               </span>
             )}
           </p>
@@ -125,6 +134,14 @@ export default function DroneShopPage() {
             {!data.open && (
               <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-4">
                 このページは、ご案内した方にだけ表示しています。
+              </p>
+            )}
+            {!data.loggedIn && (
+              <p className="text-sm text-gray-700 bg-white rounded-xl border border-sky-200 px-4 py-3 mb-4">
+                ご注文には会員登録（無料）が必要です。
+                <button type="button" onClick={() => toLogin(router)} className="text-sky-700 underline ml-1">
+                  ログイン・会員登録へ
+                </button>
               </p>
             )}
             {data.points !== null && (

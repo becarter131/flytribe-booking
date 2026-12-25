@@ -1,3 +1,4 @@
+import { randomBytes } from 'crypto'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
@@ -23,7 +24,7 @@ export async function GET(req: NextRequest) {
 
   const since = new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString()
   const [{ data: shop }, { data: products, error }, { data: orders }, { data: users }] = await Promise.all([
-    supabaseAdmin.from('ft_drone_shop').select('is_open').eq('id', 1).maybeSingle(),
+    supabaseAdmin.from('ft_drone_shop').select('is_open, invite_key').eq('id', 1).maybeSingle(),
     supabaseAdmin
       .from('ft_drone_products')
       .select('id, dji_id, ean, name, series, list_price_jpy, price_jpy, is_active')
@@ -43,6 +44,7 @@ export async function GET(req: NextRequest) {
   const now = Date.now()
   return NextResponse.json({
     isOpen: shop?.is_open === true,
+    inviteUrl: shop?.invite_key ? `${SITE_URL}/booking/drones?k=${shop.invite_key}` : null,
     users: (users ?? []).map((u) => ({ id: u.id, name: u.name, email: u.email, companyName: u.company_name ?? null, allowed: u.drone_buyer === true })),
     products: (products ?? []).map((p) => ({
       id: p.id,
@@ -87,6 +89,7 @@ const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('cancel'), orderId: z.uuid() }),
   z.object({ action: z.literal('setOpen'), isOpen: z.boolean() }),
   z.object({ action: z.literal('buyer'), userId: z.uuid(), allowed: z.boolean() }),
+  z.object({ action: z.literal('newInvite') }),
   z.object({
     action: z.literal('product'),
     productId: z.uuid(),
@@ -106,6 +109,13 @@ export async function POST(req: NextRequest) {
 
   if (a.action === 'setOpen') {
     const { error } = await supabaseAdmin.from('ft_drone_shop').update({ is_open: a.isOpen }).eq('id', 1)
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ ok: true })
+  }
+
+  // 案内用リンクを作り直す（前のリンクは使えなくなる。すでに許可済みの会員はそのまま）
+  if (a.action === 'newInvite') {
+    const { error } = await supabaseAdmin.from('ft_drone_shop').update({ invite_key: randomBytes(18).toString('base64url') }).eq('id', 1)
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     return NextResponse.json({ ok: true })
   }

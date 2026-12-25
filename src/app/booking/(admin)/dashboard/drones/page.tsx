@@ -47,6 +47,7 @@ interface Member {
 }
 interface Data {
   isOpen: boolean
+  inviteUrl: string | null
   users: Member[]
   products: Product[]
   orders: Order[]
@@ -72,6 +73,7 @@ export default function DronesAdminPage() {
   const [busy, setBusy] = useState(false)
   const [prices, setPrices] = useState<Record<string, string>>({})
   const [query, setQuery] = useState('')
+  const [copied, setCopied] = useState(false)
 
   const fetchData = useCallback(async (t: string): Promise<Data | 'denied' | null> => {
     const res = await fetch('/api/admin/ft/drones', { headers: { Authorization: `Bearer ${t}` }, cache: 'no-store' })
@@ -174,7 +176,7 @@ export default function DronesAdminPage() {
             <h2 className="font-bold text-gray-800 mb-2">ショップの公開</h2>
             <p className="text-sm text-gray-700 mb-3">
               いまは <span className="font-bold">{data.isOpen ? '公開中' : '非公開（準備中）'}</span> です。
-              {!data.isOpen && '非公開の間は、下の「見せる会員」で許可した会員にだけ商品が見えます。'}
+              {!data.isOpen && '非公開の間は、下の案内用リンクを開いた人にだけ商品が見えます。'}
             </p>
             <button
               type="button"
@@ -198,9 +200,50 @@ export default function DronesAdminPage() {
 
         {data && !data.isOpen && (
           <section className="bg-white rounded-2xl shadow-sm p-5 mb-6">
-            <h2 className="font-bold text-gray-800 mb-1">見せる会員（{data.users.filter((u) => u.allowed).length}人）</h2>
+            <h2 className="font-bold text-gray-800 mb-1">案内用リンク</h2>
+            <p className="text-xs text-gray-500 mb-2">
+              このリンクをお客様に送ってください。開いた人は商品を見られ、会員登録（またはログイン）をすると注文できます。こちらでの許可の操作は要りません。
+            </p>
+            {data.inviteUrl && (
+              <>
+                <p className="text-sm text-gray-800 bg-gray-50 border border-gray-200 rounded-lg px-3 py-2 break-all mb-2">{data.inviteUrl}</p>
+                <div className="flex flex-wrap gap-2 mb-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(data.inviteUrl!)
+                        setCopied(true)
+                        setTimeout(() => setCopied(false), 2000)
+                      } catch {
+                        // コピーできない環境では、上の文字を選んでコピーしてもらう
+                      }
+                    }}
+                    className="bg-sky-600 text-white text-sm font-semibold px-4 py-2 rounded-lg hover:bg-sky-700"
+                  >
+                    {copied ? '✓ コピーしました' : 'リンクをコピー'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      if (window.confirm('リンクを作り直します。いまのリンクは使えなくなります（すでに開いてログインした会員は、そのまま使えます）。')) {
+                        void act({ action: 'newInvite' }, 'リンクを作り直しました')
+                      }
+                    }}
+                    className="border border-gray-300 text-gray-700 text-sm px-4 py-2 rounded-lg hover:bg-gray-50 disabled:opacity-50"
+                  >
+                    作り直す
+                  </button>
+                </div>
+              </>
+            )}
+            <p className="text-xs text-gray-500 mb-4">
+              リンクが転送されると、その先の人も見られます。広がりすぎたら「作り直す」で止めてください。
+            </p>
+            <h3 className="font-semibold text-gray-800 text-sm mb-1">見られる会員（{data.users.filter((u) => u.allowed).length}人）</h3>
             <p className="text-xs text-gray-500 mb-3">
-              許可した会員は、ログインした状態で /booking/drones を開くと商品が見え、注文できます。先に会員登録をしてもらってください。
+              リンクを開いてログインした会員は、ここに自動で入ります。手で足したり外したりもできます。
             </p>
             <input
               value={query}

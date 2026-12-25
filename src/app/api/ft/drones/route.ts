@@ -10,11 +10,18 @@ import { SITE_URL } from '@/lib/site'
 // 機体販売ショップ（利用者向け）。支払いは銀行振込のみ。
 // GET: 商品一覧・自分のポイントと注文 / ?order=<id> で注文1件の状況（振込先の案内）
 // POST: 注文する（振込先をメールで案内し、振込待ちにする）
-// 公開前（ft_drone_shop.is_open = false）は、管理者が許可した会員（ft_users.drone_buyer）にだけ商品を出す
+// 公開前（ft_drone_shop.is_open = false）は、案内用リンク（?k=<鍵>）を開いた人と、許可済みの会員（ft_users.drone_buyer）にだけ商品を出す。
+// ログインした会員が正しい鍵で開くと、その会員を許可済みにする（次からは鍵なしで開ける）
 
-async function shopOpen(): Promise<boolean> {
-  const { data } = await supabaseAdmin.from('ft_drone_shop').select('is_open').eq('id', 1).maybeSingle()
-  return data?.is_open === true
+// ショップに入れるか。鍵が正しく、まだ許可済みでない会員は、ここで許可済みにする
+async function access(user: { id: string; drone_buyer: boolean } | null, key: string | null | undefined) {
+  const { data } = await supabaseAdmin.from('ft_drone_shop').select('is_open, invite_key').eq('id', 1).maybeSingle()
+  const open = data?.is_open === true
+  const keyOk = !!key && !!data?.invite_key && key === data.invite_key
+  if (keyOk && user && !user.drone_buyer) {
+    await supabaseAdmin.from('ft_users').update({ drone_buyer: true }).eq('id', user.id)
+  }
+  return { open, visible: open || keyOk || user?.drone_buyer === true }
 }
 
 async function findBuyer(userId: string | null) {
@@ -47,8 +54,7 @@ export async function GET(req: NextRequest) {
   }
 
   const user = await findBuyer(req.nextUrl.searchParams.get('userId'))
-  const open = await shopOpen()
-  const visible = open || user?.drone_buyer === true
+  const { open, visible } = await access(user, req.nextUrl.searchParams.get('k'))
   if (!visible) return NextResponse.json({ open, visible, loggedIn: !!user, products: [], points: null, orders: [] })
 
   const [{ data: products }, { data: orders }, points] = await Promise.all([
@@ -94,6 +100,7 @@ const schema = z.object({
   shipAddress: z.string().trim().min(5).max(200),
   shipPhone: z.string().trim().regex(/^[0-9+\-() ]{9,20}$/),
   note: z.string().trim().max(500).optional().default(''),
+  key: z.string().max(100).optional(),
 })
 
 export async function POST(req: NextRequest) {
@@ -109,7 +116,7 @@ export async function POST(req: NextRequest) {
     .eq('id', v.userId)
     .maybeSingle()
   if (!user) return NextResponse.json({ error: '利用者登録が必要です' }, { status: 400 })
-  if (!(await shopOpen()) && !user.drone_buyer) {
+  if (!(await access(user, v.key)).visible) {
     return NextResponse.json({ error: '機体販売ショップは準備中です' }, { status: 403 })
   }
 
