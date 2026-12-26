@@ -334,6 +334,13 @@ export default function DroneShopPage() {
               <li>お支払いは銀行振込のみです（お振込期限は7日以内・振込手数料はお客様のご負担）。</li>
               <li>ポイントは、ご入金の確認後に付与します（ご購入金額の1%・1円未満切り捨て）。</li>
               <li>発送の時期は、ご入金の確認後にメールでお知らせします。</li>
+              <li>
+                初期不良は到着後7日以内のご連絡で交換します。お客様のご都合による返品・交換はお受けしておりません（
+                <Link href="/booking/legal/tokushoho" className="underline">
+                  特定商取引法に基づく表記
+                </Link>
+                ）。
+              </li>
             </ul>
           </>
         )}
