@@ -19,7 +19,7 @@ function ownerSnapshot(): boolean {
   return sessionStorage.getItem('ftIsOwner') === '1'
 }
 
-const UPDATED = '2026-12-25'
+const UPDATED = '2026-12-26'
 
 // ownerOnly: true の章はオーナーのみ表示（技術情報）。
 // 管理者には業務に必要な章（要件定義・機能仕様・運用マニュアル）だけを表示する
@@ -678,6 +678,7 @@ export default function SpecPage() {
           <table className={TABLE_CLS}>
             <tbody>
               {[
+                ['2026-12-26', '機体販売ショップに DJI Care Refresh（26点）とアクセサリー（76点）、機体セット3点を追加。商品の種類 ft_drone_products.category（drone / care / accessory）を追加し、利用者画面と管理画面で種類を切り替えて表示する。お届け先はお名前・電話を会員情報から、郵便番号と住所は前回の注文（ft_users.ship_zip / ship_address）から自動で入れる'],
                 ['2026-12-25', '機体販売ショップに案内用リンクを追加（/booking/drones?k=<鍵>）。公開前でも、このリンクを開いた人は商品を見られ、会員登録かログインをすれば注文できる（管理者による許可の操作は不要）。ログインした会員が正しい鍵で開くと drone_buyer が自動で付き、次からは鍵なしで開ける。鍵は ft_drone_shop.invite_key に置き、管理画面「🛒 機体販売」に表示・コピー・作り直しのボタンがある。作り直すと前のリンクは無効になる。鍵は端末の localStorage（ftDroneKey）に覚え、ログイン後は ftReturnTo でこのページへ戻す'],
                 ['2026-12-25', '機体販売ショップを、公開前でも指定した会員にだけ見せられるようにした。会員ごとの印 ft_users.drone_buyer を追加（時間貸しの試作の印 hourly_tester とは別）。管理画面「🛒 機体販売」の「見せる会員」で切り替える。非公開の間は、この印のある会員がログインしたときだけ商品が見え、注文できる'],
                 ['2026-12-21', '機体販売ショップを追加（/booking/drones・公開前は非公開）。DJI 公式ストアの定価をもとにドローン本体とセット51点を ft_drone_products に登録。支払いは銀行振込のみ（クレジットカードなし）、1注文＝1商品×数量（最大5）、お届け先を入力。注文は ft_drone_orders、振込待ち→入金確認済み→発送済み（または取り消し）。管理画面「🛒 機体販売」（/booking/dashboard/drones）で入金確認を押すと、購入金額の1%（1円未満切り捨て）を ft_point_ledger に kind=purchase で付与する（ft_drone_confirm が状態の変更と付与を1つの処理で行い、同じ注文には2回付かない）。商品の価格と掲載、ショップの公開もこの画面で切り替える。非公開の間は hourly_tester の会員にだけ商品が見える'],

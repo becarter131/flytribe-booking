@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
     supabaseAdmin.from('ft_drone_shop').select('is_open, invite_key').eq('id', 1).maybeSingle(),
     supabaseAdmin
       .from('ft_drone_products')
-      .select('id, dji_id, ean, name, series, list_price_jpy, price_jpy, is_active')
+      .select('id, dji_id, ean, name, series, category, list_price_jpy, price_jpy, is_active')
       .order('sort'),
     supabaseAdmin
       .from('ft_drone_orders')
@@ -52,6 +52,7 @@ export async function GET(req: NextRequest) {
       ean: p.ean,
       name: p.name,
       series: p.series,
+      category: p.category,
       listPriceJpy: p.list_price_jpy,
       priceJpy: p.price_jpy,
       isActive: p.is_active,

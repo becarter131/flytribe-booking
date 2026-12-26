@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
-import { SERIES_ORDER } from '@/lib/drones'
+import { CATEGORY_LABEL, CATEGORY_ORDER, SERIES_ORDER, type DroneCategory } from '@/lib/drones'
 
 // 機体販売ショップの管理（管理者用）。
 // 認証はダッシュボードと同じ sessionStorage のセッショントークンを使う
@@ -13,6 +13,7 @@ interface Product {
   ean: string | null
   name: string
   series: string
+  category: DroneCategory
   listPriceJpy: number
   priceJpy: number
   isActive: boolean
@@ -74,6 +75,7 @@ export default function DronesAdminPage() {
   const [prices, setPrices] = useState<Record<string, string>>({})
   const [query, setQuery] = useState('')
   const [copied, setCopied] = useState(false)
+  const [category, setCategory] = useState<DroneCategory>('drone')
 
   const fetchData = useCallback(async (t: string): Promise<Data | 'denied' | null> => {
     const res = await fetch('/api/admin/ft/drones', { headers: { Authorization: `Bearer ${t}` }, cache: 'no-store' })
@@ -157,7 +159,8 @@ export default function DronesAdminPage() {
     ['入金確認済み・未発送', orders.filter((o) => o.status === 'paid').reverse()],
     ['発送済み・取り消し（直近90日）', orders.filter((o) => o.status === 'shipped' || o.status === 'cancelled')],
   ]
-  const products = data?.products ?? []
+  const allProducts = data?.products ?? []
+  const products = allProducts.filter((p) => p.category === category)
 
   return (
     <main className="min-h-screen bg-gray-50 px-4 py-8">
@@ -370,10 +373,24 @@ export default function DronesAdminPage() {
         ))}
 
         <section className="bg-white rounded-2xl shadow-sm p-5">
-          <h2 className="font-bold text-gray-800 mb-1">商品（{products.length}点）</h2>
+          <h2 className="font-bold text-gray-800 mb-1">商品（全{allProducts.length}点）</h2>
           <p className="text-xs text-gray-500 mb-3">
-            価格は税込です。「公式の定価」は取り込んだ日（2026年12月21日）の DJI 公式ストアの価格で、自動では更新されません。
+            価格は税込です。「公式の定価」は取り込んだ日（機体は2026年12月21日、Care Refresh とアクセサリーは12月26日）の DJI 公式ストアの価格で、自動では更新されません。
           </p>
+          <div className="flex flex-wrap gap-2 mb-3">
+            {CATEGORY_ORDER.map((c) => (
+              <button
+                key={c}
+                type="button"
+                onClick={() => setCategory(c)}
+                className={`text-sm px-3 py-1.5 rounded-full border ${
+                  category === c ? 'bg-sky-600 text-white border-sky-600' : 'bg-white text-gray-700 border-gray-300'
+                }`}
+              >
+                {CATEGORY_LABEL[c]}（{allProducts.filter((p) => p.category === c).length}）
+              </button>
+            ))}
+          </div>
           {SERIES_ORDER.filter((s) => products.some((p) => p.series === s)).map((s) => (
             <div key={s} className="mb-4">
               <h3 className="font-semibold text-gray-700 text-sm mb-1">{s}</h3>

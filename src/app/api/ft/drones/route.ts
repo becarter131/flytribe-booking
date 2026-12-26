@@ -60,7 +60,7 @@ export async function GET(req: NextRequest) {
   const [{ data: products }, { data: orders }, points] = await Promise.all([
     supabaseAdmin
       .from('ft_drone_products')
-      .select('id, name, series, price_jpy')
+      .select('id, name, series, category, price_jpy')
       .eq('is_active', true)
       .order('sort'),
     user
@@ -83,7 +83,7 @@ export async function GET(req: NextRequest) {
     ship: user
       ? { name: user.name, phone: user.phone ?? '', zip: user.ship_zip ?? '', address: user.ship_address ?? '' }
       : null,
-    products: (products ?? []).map((p) => ({ id: p.id, name: p.name, series: p.series, priceJpy: p.price_jpy })),
+    products: (products ?? []).map((p) => ({ id: p.id, name: p.name, series: p.series, category: p.category, priceJpy: p.price_jpy })),
     orders: (orders ?? []).map((o) => ({
       id: o.id,
       status: o.status,

@@ -95,3 +95,6 @@ alter table ft_drone_shop add column if not exists invite_key text;
 -- お届け先を会員情報に覚えておく（2回目からの入力を省く）
 alter table ft_users add column if not exists ship_zip text;
 alter table ft_users add column if not exists ship_address text;
+
+-- 商品の種類（機体 / Care Refresh / アクセサリー）
+alter table ft_drone_products add column if not exists category text not null default 'drone' check (category in ('drone','care','accessory'));

@@ -7,7 +7,16 @@ export const MAX_PENDING_ORDERS = 3 // 1人が同時に持てる振込待ちの�
 // 付与されるポイント（1円未満切り捨て）。入金確認時の計算（ft_drone_confirm）と同じ式
 export const pointsFor = (totalJpy: number) => Math.floor(totalJpy * POINT_RATE)
 
-export const SERIES_ORDER = ['Mavic', 'Air', 'Mini', 'Lito', 'Flip', 'Neo', 'Avata', 'Inspire', 'その他']
+export const SERIES_ORDER = ['Mavic', 'Air', 'Mini', 'Lito', 'Flip', 'Neo', 'Avata', 'Inspire', '共通', 'その他']
+
+// 商品の種類（画面の切り替え）
+export type DroneCategory = 'drone' | 'care' | 'accessory'
+export const CATEGORY_ORDER: DroneCategory[] = ['drone', 'care', 'accessory']
+export const CATEGORY_LABEL: Record<DroneCategory, string> = {
+  drone: '機体',
+  care: 'Care Refresh',
+  accessory: 'アクセサリー',
+}
 
 export type DroneOrderStatus = 'pending' | 'paid' | 'shipped' | 'cancelled'
 export const STATUS_LABEL: Record<DroneOrderStatus, string> = {

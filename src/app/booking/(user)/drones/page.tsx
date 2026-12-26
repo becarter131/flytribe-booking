@@ -3,7 +3,16 @@
 import { useCallback, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { MAX_QUANTITY, pointsFor, SERIES_ORDER, STATUS_LABEL, type DroneOrderStatus } from '@/lib/drones'
+import {
+  CATEGORY_LABEL,
+  CATEGORY_ORDER,
+  MAX_QUANTITY,
+  pointsFor,
+  SERIES_ORDER,
+  STATUS_LABEL,
+  type DroneCategory,
+  type DroneOrderStatus,
+} from '@/lib/drones'
 
 // 機体販売ショップ。支払いは銀行振込のみ。購入金額の1%をポイントで付与する
 
@@ -11,6 +20,7 @@ interface Product {
   id: string
   name: string
   series: string
+  category: DroneCategory
   priceJpy: number
 }
 interface MyOrder {
@@ -43,6 +53,7 @@ const input = 'w-full border border-gray-300 rounded-lg px-3 py-2 text-gray-900 
 export default function DroneShopPage() {
   const router = useRouter()
   const [data, setData] = useState<Data | null>(null)
+  const [category, setCategory] = useState<DroneCategory>('drone')
   const [series, setSeries] = useState<string>('all')
   const [target, setTarget] = useState<Product | null>(null)
   const [form, setForm] = useState({ quantity: 1, shipName: '', shipZip: '', shipAddress: '', shipPhone: '', note: '' })
@@ -119,7 +130,9 @@ export default function DroneShopPage() {
     setBusy(false)
   }
 
-  const products = data?.products ?? []
+  const allProducts = data?.products ?? []
+  const categories = CATEGORY_ORDER.filter((c) => allProducts.some((p) => p.category === c))
+  const products = allProducts.filter((p) => p.category === category)
   const seriesList = SERIES_ORDER.filter((s) => products.some((p) => p.series === s))
   const shown = series === 'all' ? seriesList : seriesList.filter((s) => s === series)
   const total = target ? target.priceJpy * form.quantity : 0
@@ -133,7 +146,7 @@ export default function DroneShopPage() {
         </Link>
         <h1 className="text-2xl font-bold text-gray-800 mt-3 mb-1">機体販売ショップ</h1>
         <p className="text-sm text-gray-600 mb-4">
-          ドローン本体とセットを販売しています。お支払いは銀行振込のみです。ご購入金額の1%をポイントでお付けします。
+          ドローン本体とセット、DJI Care Refresh、アクセサリーを販売しています。お支払いは銀行振込のみです。ご購入金額の1%をポイントでお付けします。
         </p>
 
         {!data ? (
@@ -184,6 +197,26 @@ export default function DroneShopPage() {
                     </li>
                   ))}
                 </ul>
+              </div>
+            )}
+
+            {categories.length > 1 && (
+              <div className="grid grid-cols-3 gap-1 bg-white rounded-xl p-1 mb-3 shadow-sm">
+                {categories.map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => {
+                      setCategory(c)
+                      setSeries('all')
+                    }}
+                    className={`text-sm font-semibold py-2 rounded-lg ${
+                      category === c ? 'bg-sky-600 text-white' : 'text-gray-700 hover:bg-sky-50'
+                    }`}
+                  >
+                    {CATEGORY_LABEL[c]}
+                  </button>
+                ))}
               </div>
             )}
 
