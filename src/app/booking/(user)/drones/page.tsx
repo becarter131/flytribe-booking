@@ -105,6 +105,10 @@ export default function DroneShopPage() {
       })
       const body = (await res.json().catch(() => ({}))) as { error?: string; orderId?: string }
       if (res.ok && body.orderId) {
+        // ブラウザの「戻る」でこの画面に戻ったとき、送信中の入力欄が残らないよう先に閉じておく（履歴も更新）
+        setTarget(null)
+        setBusy(false)
+        void load()
         router.push(`/booking/drones/order/${body.orderId}`)
         return
       }
