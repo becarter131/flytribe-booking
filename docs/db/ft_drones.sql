@@ -156,3 +156,6 @@ begin
 end $$;
 revoke all on function ft_drone_confirm(uuid) from public, anon, authenticated;
 grant execute on function ft_drone_confirm(uuid) to service_role;
+
+-- 2026-12-26: 領収書・発注書に載せる発行者の情報と社印（値はデータベースにだけ置く）
+alter table ft_drone_shop add column if not exists doc_issuer jsonb, add column if not exists doc_seal text;

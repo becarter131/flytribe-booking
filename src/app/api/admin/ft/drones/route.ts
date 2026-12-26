@@ -23,6 +23,44 @@ export async function GET(req: NextRequest) {
   const denied = await requireAdmin(req)
   if (denied) return denied
 
+  // 領収書・発注書の画面用: 注文1件と、書類に載せる発行者の情報・社印
+  const docId = req.nextUrl.searchParams.get('doc')
+  if (docId) {
+    if (!z.uuid().safeParse(docId).success) return NextResponse.json({ error: '注文が見つかりません' }, { status: 404 })
+    const [{ data: shopDoc }, { data: o }] = await Promise.all([
+      supabaseAdmin.from('ft_drone_shop').select('doc_issuer, doc_seal').eq('id', 1).maybeSingle(),
+      supabaseAdmin
+        .from('ft_drone_orders')
+        .select(
+          'id, status, items, total_jpy, shipping_jpy, delivery, created_at, paid_at, ship_name, ship_zip, ship_address, ship_phone, user:ft_users(name, email, phone, company_name)'
+        )
+        .eq('id', docId)
+        .maybeSingle(),
+    ])
+    if (!o) return NextResponse.json({ error: '注文が見つかりません' }, { status: 404 })
+    const user = userOf(o.user)
+    return NextResponse.json({
+      issuer: shopDoc?.doc_issuer ?? null,
+      seal: shopDoc?.doc_seal ?? null,
+      order: {
+        id: o.id,
+        status: o.status,
+        items: ((o.items ?? []) as DroneOrderItem[]).map((i) => ({ name: i.name, unitPriceJpy: i.unitPriceJpy, quantity: i.quantity })),
+        totalJpy: o.total_jpy,
+        shippingJpy: o.shipping_jpy,
+        delivery: o.delivery,
+        orderedAt: o.created_at,
+        paidAt: o.paid_at,
+        shipName: o.ship_name,
+        shipZip: o.ship_zip,
+        shipAddress: o.ship_address,
+        shipPhone: o.ship_phone,
+        userName: user?.name ?? '',
+        companyName: user?.company_name ?? null,
+      },
+    })
+  }
+
   const since = new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString()
   const [{ data: shop }, { data: products, error }, { data: orders }, { data: users }] = await Promise.all([
     supabaseAdmin.from('ft_drone_shop').select('is_open, invite_key, shipping_fee_jpy, free_shipping_min_jpy').eq('id', 1).maybeSingle(),

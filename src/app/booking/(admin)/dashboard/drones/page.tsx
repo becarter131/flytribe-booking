@@ -375,6 +375,20 @@ export default function DronesAdminPage() {
                       : `お届け先: ${o.shipName} 様 〒${o.shipZip} ${o.shipAddress} ／ ${o.shipPhone}`}
                   </p>
                   {o.note && <p className="text-gray-600 break-words">連絡事項: {o.note}</p>}
+                  {o.status !== 'cancelled' && (
+                    <div className="flex flex-wrap gap-3 mt-2 text-sm">
+                      {o.status === 'pending' ? (
+                        <span className="text-xs text-gray-500">領収書は、入金確認済みにすると作れます</span>
+                      ) : (
+                        <Link href={`/booking/dashboard/drones/doc/${o.id}/receipt`} className="text-sky-700 underline">
+                          🧾 領収書を作る
+                        </Link>
+                      )}
+                      <Link href={`/booking/dashboard/drones/doc/${o.id}/po`} className="text-sky-700 underline">
+                        📄 発注書を作る
+                      </Link>
+                    </div>
+                  )}
                   {(o.status === 'pending' || o.status === 'paid') && (
                     <div className="flex flex-wrap gap-2 mt-2">
                       {o.status === 'pending' && (
