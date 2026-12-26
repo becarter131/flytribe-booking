@@ -104,3 +104,9 @@ alter table ft_drone_orders drop constraint if exists ft_drone_orders_quantity_c
 alter table ft_drone_orders add constraint ft_drone_orders_quantity_check check (quantity >= 1);
 alter table ft_drone_orders alter column unit_price_jpy drop not null;
 alter table ft_drone_orders add column if not exists items jsonb not null default '[]'::jsonb;
+
+-- 送料。設定は ft_drone_shop、注文ごとの金額は shipping_jpy（total_jpy は送料込みの振込金額）。ポイントは送料を除いた金額の1%
+alter table ft_drone_shop add column if not exists shipping_fee_jpy integer not null default 800 check (shipping_fee_jpy >= 0);
+alter table ft_drone_shop add column if not exists free_shipping_min_jpy integer not null default 11000 check (free_shipping_min_jpy >= 0);
+alter table ft_drone_orders add column if not exists shipping_jpy integer not null default 0 check (shipping_jpy >= 0);
+-- ft_drone_confirm の計算を v_points := floor((v.total_jpy - v.shipping_jpy) * 0.01) に変更

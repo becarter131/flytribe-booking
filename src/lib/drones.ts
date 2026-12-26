@@ -42,3 +42,7 @@ export const itemMailLines = (items: DroneOrderItem[]): string[] =>
 // 件名や一覧用の短い呼び名
 export const itemsLabel = (items: DroneOrderItem[]): string =>
   items.length === 0 ? '' : items.length === 1 ? `${items[0].name} × ${items[0].quantity}` : `${items[0].name} ほか${items.length - 1}点`
+
+// 送料。送る物がない注文（Care Refresh だけ）は0円、商品の合計が基準額以上なら無料
+export const shippingFor = (subtotalJpy: number, hasPhysical: boolean, feeJpy: number, freeMinJpy: number) =>
+  hasPhysical && subtotalJpy < freeMinJpy ? feeJpy : 0

@@ -11,6 +11,7 @@ interface OrderInfo {
   status: DroneOrderStatus
   items: { name: string; quantity: number }[]
   totalJpy: number
+  shippingJpy: number
   points: number
   transferDeadline: string | null
   bank: { bank: string; branch: string; type: string; number: string; holder: string } | null
@@ -72,6 +73,7 @@ export default function DroneOrderPage() {
             {rows(
               [
                 ['商品', order.items.map((i) => `${i.name} × ${i.quantity}`).join('\n')],
+                ...(order.shippingJpy > 0 ? ([['送料', `${order.shippingJpy.toLocaleString('ja-JP')}円`]] as [string, string][]) : []),
                 [order.status === 'pending' ? 'お振込金額' : '金額', `${order.totalJpy.toLocaleString('ja-JP')}円（税込）`],
                 ...(order.transferDeadline ? ([['お振込期限', dateLabel(order.transferDeadline)]] as [string, string][]) : []),
                 ['状況', STATUS_LABEL[order.status]],

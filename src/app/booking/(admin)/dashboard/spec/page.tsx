@@ -678,6 +678,7 @@ export default function SpecPage() {
           <table className={TABLE_CLS}>
             <tbody>
               {[
+                ['2026-12-26', '機体販売ショップに送料を追加。全国一律800円、商品の合計が11,000円以上は無料、Care Refresh だけの注文は0円（金額は ft_drone_shop.shipping_fee_jpy / free_shipping_min_jpy に置き、管理画面「🛒 機体販売」の「送料」で変えられる）。注文の送料は ft_drone_orders.shipping_jpy、total_jpy は送料込みの振込金額。ポイントは送料を除いた金額の1%（ft_drone_confirm も同じ式）。沖縄・離島は別途連絡と画面に記載'],
                 ['2026-12-26', '機体販売ショップにかごを追加。複数の商品をまとめて1回で注文でき、振込も1回になる。かごの中身は端末の localStorage（ftDroneCart）に置く。注文の明細は ft_drone_orders.items（jsonb: productId / name / unitPriceJpy / quantity）に入れ、価格と商品名は注文時にデータベースの値で確定する。1商品は5個まで、1注文は20種類まで。ポイントは合計金額の1%'],
                 ['2026-12-26', '機体販売ショップに DJI Care Refresh（26点）とアクセサリー（76点）、機体セット3点を追加。商品の種類 ft_drone_products.category（drone / care / accessory）を追加し、利用者画面と管理画面で種類を切り替えて表示する。お届け先はお名前・電話を会員情報から、郵便番号と住所は前回の注文（ft_users.ship_zip / ship_address）から自動で入れる'],
                 ['2026-12-25', '機体販売ショップに案内用リンクを追加（/booking/drones?k=<鍵>）。公開前でも、このリンクを開いた人は商品を見られ、会員登録かログインをすれば注文できる（管理者による許可の操作は不要）。ログインした会員が正しい鍵で開くと drone_buyer が自動で付き、次からは鍵なしで開ける。鍵は ft_drone_shop.invite_key に置き、管理画面「🛒 機体販売」に表示・コピー・作り直しのボタンがある。作り直すと前のリンクは無効になる。鍵は端末の localStorage（ftDroneKey）に覚え、ログイン後は ftReturnTo でこのページへ戻す'],

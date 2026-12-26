@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
 
   const since = new Date(Date.now() - 90 * 24 * 3600 * 1000).toISOString()
   const [{ data: shop }, { data: products, error }, { data: orders }, { data: users }] = await Promise.all([
-    supabaseAdmin.from('ft_drone_shop').select('is_open, invite_key').eq('id', 1).maybeSingle(),
+    supabaseAdmin.from('ft_drone_shop').select('is_open, invite_key, shipping_fee_jpy, free_shipping_min_jpy').eq('id', 1).maybeSingle(),
     supabaseAdmin
       .from('ft_drone_products')
       .select('id, dji_id, ean, name, series, category, list_price_jpy, price_jpy, is_active')
@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
     supabaseAdmin
       .from('ft_drone_orders')
       .select(
-        'id, status, items, total_jpy, points, created_at, transfer_deadline, paid_at, shipped_at, ship_name, ship_zip, ship_address, ship_phone, note, user:ft_users(name, email, phone, company_name)'
+        'id, status, items, total_jpy, shipping_jpy, points, created_at, transfer_deadline, paid_at, shipped_at, ship_name, ship_zip, ship_address, ship_phone, note, user:ft_users(name, email, phone, company_name)'
       )
       .or(`status.in.(pending,paid),created_at.gte.${since}`)
       .order('created_at', { ascending: false })
@@ -45,6 +45,8 @@ export async function GET(req: NextRequest) {
   const now = Date.now()
   return NextResponse.json({
     isOpen: shop?.is_open === true,
+    shippingFeeJpy: shop?.shipping_fee_jpy ?? 800,
+    freeShippingMinJpy: shop?.free_shipping_min_jpy ?? 11000,
     inviteUrl: shop?.invite_key ? `${SITE_URL}/booking/drones?k=${shop.invite_key}` : null,
     users: (users ?? []).map((u) => ({ id: u.id, name: u.name, email: u.email, companyName: u.company_name ?? null, allowed: u.drone_buyer === true })),
     products: (products ?? []).map((p) => ({
@@ -65,6 +67,7 @@ export async function GET(req: NextRequest) {
         status: o.status,
         items: ((o.items ?? []) as DroneOrderItem[]).map((i) => ({ name: i.name, unitPriceJpy: i.unitPriceJpy, quantity: i.quantity })),
         totalJpy: o.total_jpy,
+        shippingJpy: o.shipping_jpy,
         points: o.points,
         orderedAt: o.created_at,
         deadline: o.transfer_deadline,
@@ -92,6 +95,11 @@ const actionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('buyer'), userId: z.uuid(), allowed: z.boolean() }),
   z.object({ action: z.literal('newInvite') }),
   z.object({
+    action: z.literal('shipping'),
+    feeJpy: z.number().int().min(0).max(100_000),
+    freeMinJpy: z.number().int().min(0).max(10_000_000),
+  }),
+  z.object({
     action: z.literal('product'),
     productId: z.uuid(),
     priceJpy: z.number().int().min(1).max(100_000_000).optional(),
@@ -117,6 +125,16 @@ export async function POST(req: NextRequest) {
   // 案内用リンクを作り直す（前のリンクは使えなくなる。すでに許可済みの会員はそのまま）
   if (a.action === 'newInvite') {
     const { error } = await supabaseAdmin.from('ft_drone_shop').update({ invite_key: randomBytes(18).toString('base64url') }).eq('id', 1)
+    if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+    return NextResponse.json({ ok: true })
+  }
+
+  // 送料の設定（これからの注文に使う。すでに入った注文の金額は変わらない）
+  if (a.action === 'shipping') {
+    const { error } = await supabaseAdmin
+      .from('ft_drone_shop')
+      .update({ shipping_fee_jpy: a.feeJpy, free_shipping_min_jpy: a.freeMinJpy })
+      .eq('id', 1)
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
     return NextResponse.json({ ok: true })
   }

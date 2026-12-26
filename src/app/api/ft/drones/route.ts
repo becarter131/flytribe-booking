@@ -11,6 +11,7 @@ import {
   MAX_PENDING_ORDERS,
   MAX_QUANTITY,
   pointsFor,
+  shippingFor,
   type DroneOrderItem,
 } from '@/lib/drones'
 import { SITE_URL } from '@/lib/site'
@@ -23,13 +24,17 @@ import { SITE_URL } from '@/lib/site'
 
 // ショップに入れるか。鍵が正しく、まだ許可済みでない会員は、ここで許可済みにする
 async function access(user: { id: string; drone_buyer: boolean } | null, key: string | null | undefined) {
-  const { data } = await supabaseAdmin.from('ft_drone_shop').select('is_open, invite_key').eq('id', 1).maybeSingle()
+  const { data } = await supabaseAdmin.from('ft_drone_shop').select('is_open, invite_key, shipping_fee_jpy, free_shipping_min_jpy').eq('id', 1).maybeSingle()
   const open = data?.is_open === true
   const keyOk = !!key && !!data?.invite_key && key === data.invite_key
   if (keyOk && user && !user.drone_buyer) {
     await supabaseAdmin.from('ft_users').update({ drone_buyer: true }).eq('id', user.id)
   }
-  return { open, visible: open || keyOk || user?.drone_buyer === true }
+  return {
+    open,
+    visible: open || keyOk || user?.drone_buyer === true,
+    shipping: { feeJpy: data?.shipping_fee_jpy ?? 800, freeMinJpy: data?.free_shipping_min_jpy ?? 11000 },
+  }
 }
 
 async function findBuyer(userId: string | null) {
@@ -44,7 +49,7 @@ export async function GET(req: NextRequest) {
     if (!/^[0-9a-f-]{36}$/i.test(orderId)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     const { data: o } = await supabaseAdmin
       .from('ft_drone_orders')
-      .select('status, items, total_jpy, points, transfer_deadline')
+      .select('status, items, total_jpy, shipping_jpy, points, transfer_deadline')
       .eq('id', orderId)
       .maybeSingle()
     if (!o) return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -53,16 +58,17 @@ export async function GET(req: NextRequest) {
       status: o.status,
       items: ((o.items ?? []) as DroneOrderItem[]).map((i) => ({ name: i.name, unitPriceJpy: i.unitPriceJpy, quantity: i.quantity })),
       totalJpy: o.total_jpy,
-      // 付与済みならその数、振込待ちなら予定の数
-      points: waiting ? pointsFor(o.total_jpy) : o.points,
+      shippingJpy: o.shipping_jpy,
+      // 付与済みならその数、振込待ちなら予定の数（送料はポイントの対象外）
+      points: waiting ? pointsFor(o.total_jpy - o.shipping_jpy) : o.points,
       transferDeadline: waiting ? o.transfer_deadline : null,
       bank: waiting ? BANK_ACCOUNT : null,
     })
   }
 
   const user = await findBuyer(req.nextUrl.searchParams.get('userId'))
-  const { open, visible } = await access(user, req.nextUrl.searchParams.get('k'))
-  if (!visible) return NextResponse.json({ open, visible, loggedIn: !!user, products: [], points: null, orders: [] })
+  const { open, visible, shipping } = await access(user, req.nextUrl.searchParams.get('k'))
+  if (!visible) return NextResponse.json({ open, visible, shipping, loggedIn: !!user, products: [], points: null, orders: [] })
 
   const [{ data: products }, { data: orders }, points] = await Promise.all([
     supabaseAdmin
@@ -85,6 +91,7 @@ export async function GET(req: NextRequest) {
     open,
     visible,
     loggedIn: !!user,
+    shipping,
     points,
     // お届け先の初期値。お名前と電話は会員情報から、住所は前回のご注文から
     ship: user
@@ -128,14 +135,15 @@ export async function POST(req: NextRequest) {
     .eq('id', v.userId)
     .maybeSingle()
   if (!user) return NextResponse.json({ error: '利用者登録が必要です' }, { status: 400 })
-  if (!(await access(user, v.key)).visible) {
+  const shop = await access(user, v.key)
+  if (!shop.visible) {
     return NextResponse.json({ error: '機体販売ショップは準備中です' }, { status: 403 })
   }
 
   // 価格と商品名は、送られてきた値ではなくデータベースの今の値を使う
   const ids = v.items.map((i) => i.productId)
   if (new Set(ids).size !== ids.length) return NextResponse.json({ error: '入力内容を確認してください' }, { status: 400 })
-  const { data: found } = await supabaseAdmin.from('ft_drone_products').select('id, name, price_jpy').in('id', ids).eq('is_active', true)
+  const { data: found } = await supabaseAdmin.from('ft_drone_products').select('id, name, category, price_jpy').in('id', ids).eq('is_active', true)
   const byId = new Map((found ?? []).map((p) => [p.id, p]))
   if (byId.size !== ids.length) {
     return NextResponse.json({ error: '販売を終了した商品が入っています。画面を読み込み直して、かごの中身をご確認ください' }, { status: 404 })
@@ -157,7 +165,10 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const total = items.reduce((sum, i) => sum + (i.unitPriceJpy ?? 0) * i.quantity, 0)
+  const subtotal = items.reduce((sum, i) => sum + (i.unitPriceJpy ?? 0) * i.quantity, 0)
+  const hasPhysical = (found ?? []).some((p) => p.category !== 'care')
+  const shipping = shippingFor(subtotal, hasPhysical, shop.shipping.feeJpy, shop.shipping.freeMinJpy)
+  const total = subtotal + shipping // お振込みいただく金額
   const deadline = new Date(Date.now() + TRANSFER_DEADLINE_DAYS * 24 * 3600 * 1000).toISOString()
   const { data: order, error } = await supabaseAdmin
     .from('ft_drone_orders')
@@ -170,6 +181,7 @@ export async function POST(req: NextRequest) {
       quantity: items.reduce((sum, i) => sum + i.quantity, 0),
       items,
       total_jpy: total,
+      shipping_jpy: shipping,
       transfer_deadline: deadline,
       ship_name: v.shipName,
       ship_zip: v.shipZip,
@@ -189,7 +201,8 @@ export async function POST(req: NextRequest) {
 
   const amount = `${total.toLocaleString('ja-JP')}円（税込）`
   const deadlineLabel = jstDateLabel(deadline)
-  const points = pointsFor(total)
+  const points = pointsFor(subtotal)
+  const shippingLine = `送料: ${shipping > 0 ? `${shipping.toLocaleString('ja-JP')}円` : hasPhysical ? '無料' : 'なし（お届けする物がないため）'}`
   const item = itemsLabel(items)
   // 応答を返す前に送信まで終わらせる（待たずに返すと Vercel で処理が止められることがある）
   await Promise.all([
@@ -203,6 +216,7 @@ export async function POST(req: NextRequest) {
         'ご入金を確認しましたら、発送についてメールでご連絡します。',
         '',
         ...itemMailLines(items),
+        shippingLine,
         `お振込金額: ${amount}`,
         `お振込期限: ${deadlineLabel}`,
         `付与予定のポイント: ${points.toLocaleString('ja-JP')}ポイント（ご入金の確認後）`,
@@ -232,6 +246,7 @@ export async function POST(req: NextRequest) {
         `注文者: ${user.name}${user.company_name ? `（${user.company_name}）` : ''}`,
         `メール: ${user.email}`,
         ...itemMailLines(items),
+        shippingLine,
         `金額: ${amount}`,
         `振込期限: ${deadlineLabel}`,
         `お届け先: ${v.shipName} 様 〒${v.shipZip} ${v.shipAddress} 電話 ${v.shipPhone}`,

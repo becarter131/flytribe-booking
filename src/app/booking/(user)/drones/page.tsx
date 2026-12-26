@@ -9,6 +9,7 @@ import {
   MAX_QUANTITY,
   pointsFor,
   SERIES_ORDER,
+  shippingFor,
   STATUS_LABEL,
   type DroneCategory,
   type DroneOrderStatus,
@@ -34,6 +35,7 @@ interface Data {
   open: boolean
   visible: boolean
   loggedIn: boolean
+  shipping: { feeJpy: number; freeMinJpy: number }
   points: number | null
   ship: { name: string; phone: string; zip: string; address: string } | null
   products: Product[]
@@ -182,6 +184,10 @@ export default function DroneShopPage() {
       </button>
     </div>
   )
+  // 送料（Care Refresh だけのご注文は、お届けする物がないので0円）
+  const fee = data?.shipping ?? { feeJpy: 0, freeMinJpy: 0 }
+  const hasPhysical = lines.some((l) => l.product.category !== 'care')
+  const shipping = shippingFor(total, hasPhysical, fee.feeJpy, fee.freeMinJpy)
   const filled = form.shipName.trim() && form.shipZip.trim() && form.shipAddress.trim() && form.shipPhone.trim()
 
   return (
@@ -321,6 +327,10 @@ export default function DroneShopPage() {
 
             <ul className="text-xs text-gray-500 list-disc pl-4 space-y-1 mt-2">
               <li>複数の商品は、かごに入れてまとめて1回でご注文いただけます（お振込みも1回です）。</li>
+              <li>
+                送料は全国一律{yen(fee.feeJpy)}です。商品の合計が{yen(fee.freeMinJpy)}以上のご注文は送料無料です（沖縄・離島へのお届けは別途送料がかかります。お振込みの前にメールでご連絡します）。
+              </li>
+              <li>DJI Care Refresh は、コードをメールでお送りします（送料はかかりません）。</li>
               <li>お支払いは銀行振込のみです（お振込期限は7日以内・振込手数料はお客様のご負担）。</li>
               <li>ポイントは、ご入金の確認後に付与します（ご購入金額の1%・1円未満切り捨て）。</li>
               <li>発送の時期は、ご入金の確認後にメールでお知らせします。</li>
@@ -374,8 +384,15 @@ export default function DroneShopPage() {
             </div>
 
             <div className="bg-sky-50 border border-sky-200 rounded-xl px-4 py-3 mb-3 text-sm">
+              <p className="text-gray-600">商品の合計: {yen(total)}</p>
+              <p className="text-gray-600">
+                送料: {shipping > 0 ? yen(shipping) : hasPhysical ? '無料' : 'なし'}
+                {shipping > 0 && (
+                  <span className="text-xs text-amber-700">（あと{yen(fee.freeMinJpy - total)}で送料無料）</span>
+                )}
+              </p>
               <p className="text-gray-700">
-                合計 <span className="text-sky-700 font-bold text-lg">{yen(total)}</span>（税込）
+                お振込金額 <span className="text-sky-700 font-bold text-lg">{yen(total + shipping)}</span>（税込）
               </p>
               <p className="text-gray-600">付与予定: {pointsFor(total).toLocaleString('ja-JP')}ポイント</p>
               <p className="text-gray-600">お支払い方法: 銀行振込</p>

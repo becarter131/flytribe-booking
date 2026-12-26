@@ -23,6 +23,7 @@ interface Order {
   status: 'pending' | 'paid' | 'shipped' | 'cancelled'
   items: { name: string; unitPriceJpy: number | null; quantity: number }[]
   totalJpy: number
+  shippingJpy: number
   points: number
   orderedAt: string
   deadline: string
@@ -47,6 +48,8 @@ interface Member {
 }
 interface Data {
   isOpen: boolean
+  shippingFeeJpy: number
+  freeShippingMinJpy: number
   inviteUrl: string | null
   users: Member[]
   products: Product[]
@@ -74,6 +77,7 @@ export default function DronesAdminPage() {
   const [prices, setPrices] = useState<Record<string, string>>({})
   const [query, setQuery] = useState('')
   const [copied, setCopied] = useState(false)
+  const [ship, setShip] = useState<{ fee: string; min: string } | null>(null)
   const [category, setCategory] = useState<DroneCategory>('drone')
 
   const fetchData = useCallback(async (t: string): Promise<Data | 'denied' | null> => {
@@ -200,6 +204,46 @@ export default function DronesAdminPage() {
           </section>
         )}
 
+        {data && (
+          <section className="bg-white rounded-2xl shadow-sm p-5 mb-6">
+            <h2 className="font-bold text-gray-800 mb-1">送料</h2>
+            <p className="text-xs text-gray-500 mb-3">
+              商品の合計が基準額より少ない注文に、一律の送料を足します。Care Refresh だけの注文は0円です。変更はこれからの注文に効き、すでに入った注文の金額は変わりません。
+            </p>
+            <div className="flex flex-wrap items-end gap-3 text-sm">
+              <label className="text-gray-700">
+                一律の送料（円）
+                <input
+                  inputMode="numeric"
+                  value={ship?.fee ?? String(data.shippingFeeJpy)}
+                  onChange={(e) => setShip({ fee: e.target.value, min: ship?.min ?? String(data.freeShippingMinJpy) })}
+                  className="block w-28 border border-gray-300 rounded-lg px-2 py-1.5 text-gray-900 bg-white mt-1"
+                />
+              </label>
+              <label className="text-gray-700">
+                送料無料になる合計（円）
+                <input
+                  inputMode="numeric"
+                  value={ship?.min ?? String(data.freeShippingMinJpy)}
+                  onChange={(e) => setShip({ fee: ship?.fee ?? String(data.shippingFeeJpy), min: e.target.value })}
+                  className="block w-32 border border-gray-300 rounded-lg px-2 py-1.5 text-gray-900 bg-white mt-1"
+                />
+              </label>
+              <button
+                type="button"
+                disabled={busy || !ship || !/^\d+$/.test(ship.fee) || !/^\d+$/.test(ship.min)}
+                onClick={() => {
+                  if (!ship) return
+                  void act({ action: 'shipping', feeJpy: Number(ship.fee), freeMinJpy: Number(ship.min) }, '送料の設定を保存しました').then(() => setShip(null))
+                }}
+                className="bg-sky-600 text-white font-semibold px-4 py-2 rounded-lg hover:bg-sky-700 disabled:opacity-50"
+              >
+                保存
+              </button>
+            </div>
+          </section>
+        )}
+
         {data && !data.isOpen && (
           <section className="bg-white rounded-2xl shadow-sm p-5 mb-6">
             <h2 className="font-bold text-gray-800 mb-1">案内用リンク</h2>
@@ -314,6 +358,7 @@ export default function DronesAdminPage() {
                   </ul>
                   <p className="text-gray-800">
                     {yen(o.totalJpy)}
+                    {o.shippingJpy > 0 && <span className="text-xs text-gray-500">（うち送料 {yen(o.shippingJpy)}）</span>}
                     {o.status !== 'pending' && o.status !== 'cancelled' && (
                       <span className="text-xs text-gray-500">（{o.points.toLocaleString('ja-JP')}ポイント付与）</span>
                     )}
