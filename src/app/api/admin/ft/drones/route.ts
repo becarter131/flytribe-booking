@@ -33,7 +33,7 @@ export async function GET(req: NextRequest) {
     supabaseAdmin
       .from('ft_drone_orders')
       .select(
-        'id, status, items, total_jpy, shipping_jpy, points, created_at, transfer_deadline, paid_at, shipped_at, ship_name, ship_zip, ship_address, ship_phone, note, user:ft_users(name, email, phone, company_name)'
+        'id, status, items, total_jpy, shipping_jpy, delivery, pass_count, points, created_at, transfer_deadline, paid_at, shipped_at, ship_name, ship_zip, ship_address, ship_phone, note, user:ft_users(name, email, phone, company_name)'
       )
       .or(`status.in.(pending,paid),created_at.gte.${since}`)
       .order('created_at', { ascending: false })
@@ -68,6 +68,8 @@ export async function GET(req: NextRequest) {
         items: ((o.items ?? []) as DroneOrderItem[]).map((i) => ({ name: i.name, unitPriceJpy: i.unitPriceJpy, quantity: i.quantity })),
         totalJpy: o.total_jpy,
         shippingJpy: o.shipping_jpy,
+        delivery: o.delivery,
+        passCount: o.pass_count,
         points: o.points,
         orderedAt: o.created_at,
         deadline: o.transfer_deadline,
@@ -107,7 +109,7 @@ const actionSchema = z.discriminatedUnion('action', [
   }),
 ])
 
-const ORDER_COLUMNS = 'id, items, total_jpy, points, user:ft_users(name, email, phone, company_name)'
+const ORDER_COLUMNS = 'id, items, delivery, total_jpy, points, user:ft_users(name, email, phone, company_name)'
 
 export async function POST(req: NextRequest) {
   const denied = await requireAdmin(req)
@@ -165,6 +167,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: error.message }, { status: 500 })
     }
     const points = (result as { points?: number } | null)?.points ?? 0
+    const passes = (result as { passes?: number } | null)?.passes ?? 0
     const { data: order } = await supabaseAdmin.from('ft_drone_orders').select(ORDER_COLUMNS).eq('id', a.orderId).maybeSingle()
     const user = userOf(order?.user)
     if (order && user?.email) {
@@ -175,17 +178,18 @@ export async function POST(req: NextRequest) {
           `${user.name} 様`,
           '',
           'ご入金を確認しました。ありがとうございます。',
-          '発送しましたら、あらためてメールでお知らせします。',
+          order.delivery === 'pickup' ? 'お受け取りの日時について、あらためてメールでご連絡します。' : '発送しましたら、あらためてメールでお知らせします。',
           '',
           ...itemMailLines((order.items ?? []) as DroneOrderItem[]),
           `金額: ${yen(order.total_jpy)}`,
           `付与したポイント: ${points.toLocaleString('ja-JP')}ポイント`,
+          ...(passes > 0 ? [`発行した特典: 時間貸し利用1時間の無料チケット ${passes}枚（有効期限は本日から6か月。時間貸し利用のご予約でお使いいただけます）`] : []),
           '',
           `ご注文の状況: ${SITE_URL}/booking/drones/order/${order.id}`,
         ])
       ).catch(console.error)
     }
-    return NextResponse.json({ ok: true, points })
+    return NextResponse.json({ ok: true, points, passes })
   }
 
   // 発送済み（入金確認済みの注文だけ）/ 取り消し（振込待ちの注文だけ）
@@ -205,10 +209,16 @@ export async function POST(req: NextRequest) {
     const itemLines = itemMailLines((order.items ?? []) as DroneOrderItem[])
     await sendMail(
       user.email,
-      a.action === 'ship' ? '【フライトライブ】商品を発送しました' : '【フライトライブ】ご注文を取り消しました',
+      a.action === 'ship' ? (order.delivery === 'pickup' ? '【フライトライブ】商品をお渡ししました' : '【フライトライブ】商品を発送しました') : '【フライトライブ】ご注文を取り消しました',
       mailBody(
         a.action === 'ship'
-          ? [`${user.name} 様`, '', 'ご注文の商品を発送しました。到着までしばらくお待ちください。', '', ...itemLines]
+          ? [
+              `${user.name} 様`,
+              '',
+              order.delivery === 'pickup' ? 'ご注文の商品をお渡ししました。ありがとうございました。' : 'ご注文の商品を発送しました。到着までしばらくお待ちください。',
+              '',
+              ...itemLines,
+            ]
           : [
               `${user.name} 様`,
               '',

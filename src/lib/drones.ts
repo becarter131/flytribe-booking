@@ -46,3 +46,8 @@ export const itemsLabel = (items: DroneOrderItem[]): string =>
 // 送料。送る物がない注文（Care Refresh だけ）は0円、商品の合計が基準額以上なら無料
 export const shippingFor = (subtotalJpy: number, hasPhysical: boolean, feeJpy: number, freeMinJpy: number) =>
   hasPhysical && subtotalJpy < freeMinJpy ? feeJpy : 0
+
+// 受け取り方。飛行場受け取りは送料なしで、機体1台につき時間貸し1時間の無料チケットを付ける（入金確認時に発行）
+export type DroneDelivery = 'ship' | 'pickup'
+export const DELIVERY_LABEL: Record<DroneDelivery, string> = { ship: '宅配', pickup: '飛行場で受け取り' }
+export const PASS_MONTHS = 6 // 無料チケットの有効期限（発行から）

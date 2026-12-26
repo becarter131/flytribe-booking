@@ -12,6 +12,8 @@ interface OrderInfo {
   items: { name: string; quantity: number }[]
   totalJpy: number
   shippingJpy: number
+  delivery: 'ship' | 'pickup'
+  passCount: number
   points: number
   transferDeadline: string | null
   bank: { bank: string; branch: string; type: string; number: string; holder: string } | null
@@ -76,7 +78,11 @@ export default function DroneOrderPage() {
                 ...(order.shippingJpy > 0 ? ([['送料', `${order.shippingJpy.toLocaleString('ja-JP')}円`]] as [string, string][]) : []),
                 [order.status === 'pending' ? 'お振込金額' : '金額', `${order.totalJpy.toLocaleString('ja-JP')}円（税込）`],
                 ...(order.transferDeadline ? ([['お振込期限', dateLabel(order.transferDeadline)]] as [string, string][]) : []),
-                ['状況', STATUS_LABEL[order.status]],
+                ...(order.delivery === 'pickup' ? ([['受け取り', '飛行場（AICHI AIR BASE）']] as [string, string][]) : []),
+                ['状況', order.delivery === 'pickup' && order.status === 'paid' ? 'ご入金確認済み（お受け取り待ち）' : order.delivery === 'pickup' && order.status === 'shipped' ? 'お渡し済み' : STATUS_LABEL[order.status]],
+                ...(order.passCount > 0 && order.status !== 'cancelled'
+                  ? ([['特典', `時間貸し1時間の無料チケット ${order.passCount}枚（${order.status === 'pending' ? 'ご入金の確認後に発行' : '発行済み'}）`]] as [string, string][])
+                  : []),
                 ...(order.status !== 'cancelled'
                   ? ([[order.status === 'pending' ? '付与予定' : '付与済み', `${order.points.toLocaleString('ja-JP')}ポイント`]] as [string, string][])
                   : []),
@@ -98,7 +104,9 @@ export default function DroneOrderPage() {
               <ul className="text-xs text-gray-500 mb-4 text-left list-disc pl-4 space-y-1">
                 <li>お振込名義は、ご登録のお名前または法人名でお願いします。</li>
                 <li>振込手数料はお客様のご負担でお願いします。</li>
-                <li>ご入金の確認（通常1〜3営業日）のあと、発送についてメールでご連絡します。</li>
+                <li>
+                  ご入金の確認（通常1〜3営業日）のあと、{order.delivery === 'pickup' ? 'お受け取りの日時' : '発送'}についてメールでご連絡します。
+                </li>
                 <li>期限までにご入金を確認できない場合、ご注文を取り消すことがあります。</li>
               </ul>
             )}

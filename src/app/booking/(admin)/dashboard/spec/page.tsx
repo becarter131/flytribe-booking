@@ -678,6 +678,7 @@ export default function SpecPage() {
           <table className={TABLE_CLS}>
             <tbody>
               {[
+                ['2026-12-26', '機体販売ショップの注文で受け取り方を選べるようにした（宅配／飛行場で受け取り。ft_drone_orders.delivery）。飛行場受け取りは送料0円・住所の入力なしで、機体（category = drone）1台につき時間貸し1時間の無料チケットを1枚付ける。枚数は注文時に pass_count に入れ、入金確認（ft_drone_confirm）で ft_hourly_passes に発行する（有効期限は発行から6か月）。会員のショップ画面に枚数と期限を表示。時間貸しの予約でチケットを使う処理は未実装'],
                 ['2026-12-26', '特定商取引法に基づく表記に機体販売ショップの内容を追加（送料・支払方法は銀行振込のみ・引き渡し時期・返品と交換）。送料の金額は ft_drone_shop の設定を読んで表示するので、管理画面で変えると表記も変わる。返品の方針は「初期不良は到着後7日以内の連絡で交換、お客様都合の返品・交換は不可」。ショップの画面の下にも同じ方針と表記へのリンクを置いた'],
                 ['2026-12-26', '機体販売ショップに送料を追加。全国一律800円、商品の合計が11,000円以上は無料、Care Refresh だけの注文は0円（金額は ft_drone_shop.shipping_fee_jpy / free_shipping_min_jpy に置き、管理画面「🛒 機体販売」の「送料」で変えられる）。注文の送料は ft_drone_orders.shipping_jpy、total_jpy は送料込みの振込金額。ポイントは送料を除いた金額の1%（ft_drone_confirm も同じ式）。沖縄・離島は別途連絡と画面に記載'],
                 ['2026-12-26', '機体販売ショップにかごを追加。複数の商品をまとめて1回で注文でき、振込も1回になる。かごの中身は端末の localStorage（ftDroneCart）に置く。注文の明細は ft_drone_orders.items（jsonb: productId / name / unitPriceJpy / quantity）に入れ、価格と商品名は注文時にデータベースの値で確定する。1商品は5個まで、1注文は20種類まで。ポイントは合計金額の1%'],

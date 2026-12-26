@@ -30,9 +30,11 @@ interface Order {
   overdue: boolean
   paidAt: string | null
   shippedAt: string | null
+  delivery: 'ship' | 'pickup'
+  passCount: number
   shipName: string
-  shipZip: string
-  shipAddress: string
+  shipZip: string | null
+  shipAddress: string | null
   shipPhone: string
   note: string | null
   userName: string
@@ -368,7 +370,9 @@ export default function DronesAdminPage() {
                     {o.companyName && `（${o.companyName}）`} {o.email}
                   </p>
                   <p className="text-gray-600 break-words">
-                    お届け先: {o.shipName} 様 〒{o.shipZip} {o.shipAddress} ／ {o.shipPhone}
+                    {o.delivery === 'pickup'
+                      ? `🏁 飛行場で受け取り: ${o.shipName} 様 ／ ${o.shipPhone}${o.passCount > 0 ? `（無料チケット ${o.passCount}枚${o.status === 'pending' ? 'を入金確認時に発行' : o.status === 'cancelled' ? 'は発行なし' : 'を発行済み'}）` : ''}`
+                      : `お届け先: ${o.shipName} 様 〒${o.shipZip} ${o.shipAddress} ／ ${o.shipPhone}`}
                   </p>
                   {o.note && <p className="text-gray-600 break-words">連絡事項: {o.note}</p>}
                   {(o.status === 'pending' || o.status === 'paid') && (

@@ -110,3 +110,49 @@ alter table ft_drone_shop add column if not exists shipping_fee_jpy integer not 
 alter table ft_drone_shop add column if not exists free_shipping_min_jpy integer not null default 11000 check (free_shipping_min_jpy >= 0);
 alter table ft_drone_orders add column if not exists shipping_jpy integer not null default 0 check (shipping_jpy >= 0);
 -- ft_drone_confirm の計算を v_points := floor((v.total_jpy - v.shipping_jpy) * 0.01) に変更
+alter table ft_drone_orders add column if not exists delivery text not null default 'ship' check (delivery in ('ship', 'pickup'));
+alter table ft_drone_orders add column if not exists pass_count integer not null default 0 check (pass_count >= 0);
+alter table ft_drone_orders alter column ship_zip drop not null;
+alter table ft_drone_orders alter column ship_address drop not null;
+
+create table if not exists ft_hourly_passes (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references ft_users(id),
+  drone_order_id uuid references ft_drone_orders(id) on delete cascade,
+  status text not null default 'active' check (status in ('active', 'used', 'cancelled')),
+  expires_at timestamptz not null,
+  slot_id uuid references ft_hourly_slots(id) on delete set null,
+  used_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index if not exists ft_hourly_passes_user on ft_hourly_passes (user_id, status, expires_at);
+alter table ft_hourly_passes enable row level security;
+revoke all on table ft_hourly_passes from anon, authenticated;
+grant all on table ft_hourly_passes to service_role;
+
+create or replace function ft_drone_confirm(p_order uuid) returns json
+language plpgsql as $$
+declare
+  v ft_drone_orders;
+  v_points integer;
+begin
+  update ft_drone_orders set status = 'paid', paid_at = now()
+    where id = p_order and status = 'pending' returning * into v;
+  if not found then raise exception 'この注文はすでに処理されています'; end if;
+  perform pg_advisory_xact_lock(hashtext('ft_points:' || v.user_id::text));
+  perform ft_points_balance(v.user_id); -- 期限切れがあれば先に精算する
+  v_points := floor((v.total_jpy - v.shipping_jpy) * 0.01);
+  if v_points > 0 then
+    insert into ft_point_ledger (user_id, amount, kind, drone_order_id, note)
+    values (v.user_id, v_points, 'purchase', v.id, v.product_name || ' のご購入');
+  end if;
+  update ft_drone_orders set points = v_points where id = v.id;
+  -- 飛行場受け取りの特典: 時間貸し1時間の無料チケット（機体1台につき1枚・6か月）
+  if v.pass_count > 0 then
+    insert into ft_hourly_passes (user_id, drone_order_id, expires_at)
+    select v.user_id, v.id, now() + interval '6 months' from generate_series(1, v.pass_count);
+  end if;
+  return json_build_object('points', v_points, 'passes', v.pass_count);
+end $$;
+revoke all on function ft_drone_confirm(uuid) from public, anon, authenticated;
+grant execute on function ft_drone_confirm(uuid) to service_role;

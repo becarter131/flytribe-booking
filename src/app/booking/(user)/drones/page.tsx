@@ -12,6 +12,7 @@ import {
   shippingFor,
   STATUS_LABEL,
   type DroneCategory,
+  type DroneDelivery,
   type DroneOrderStatus,
 } from '@/lib/drones'
 
@@ -37,6 +38,7 @@ interface Data {
   loggedIn: boolean
   shipping: { feeJpy: number; freeMinJpy: number }
   points: number | null
+  passes?: string[]
   ship: { name: string; phone: string; zip: string; address: string } | null
   products: Product[]
   orders: MyOrder[]
@@ -68,6 +70,7 @@ export default function DroneShopPage() {
   const [series, setSeries] = useState<string>('all')
   const [cart, setCart] = useState<Cart>({})
   const [ordering, setOrdering] = useState(false)
+  const [delivery, setDelivery] = useState<DroneDelivery>('ship')
   const [form, setForm] = useState({ shipName: '', shipZip: '', shipAddress: '', shipPhone: '', note: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -137,6 +140,7 @@ export default function DroneShopPage() {
           userId,
           items: lines.map((l) => ({ productId: l.product.id, quantity: l.quantity })),
           ...form,
+          delivery,
           key: localStorage.getItem(KEY_NAME) ?? undefined,
         }),
       })
@@ -187,8 +191,12 @@ export default function DroneShopPage() {
   // 送料（Care Refresh だけのご注文は、お届けする物がないので0円）
   const fee = data?.shipping ?? { feeJpy: 0, freeMinJpy: 0 }
   const hasPhysical = lines.some((l) => l.product.category !== 'care')
-  const shipping = shippingFor(total, hasPhysical, fee.feeJpy, fee.freeMinJpy)
-  const filled = form.shipName.trim() && form.shipZip.trim() && form.shipAddress.trim() && form.shipPhone.trim()
+  const pickup = delivery === 'pickup'
+  const shipping = pickup ? 0 : shippingFor(total, hasPhysical, fee.feeJpy, fee.freeMinJpy)
+  // 飛行場受け取りの特典: 機体1台につき無料チケット1枚
+  const passCount = pickup ? lines.reduce((sum, l) => sum + (l.product.category === 'drone' ? l.quantity : 0), 0) : 0
+  const droneUnits = lines.reduce((sum, l) => sum + (l.product.category === 'drone' ? l.quantity : 0), 0)
+  const filled = form.shipName.trim() && form.shipPhone.trim() && (pickup || (form.shipZip.trim() && form.shipAddress.trim()))
 
   return (
     <main className={`min-h-screen bg-gradient-to-br from-sky-50 to-blue-100 px-4 py-8 ${count > 0 ? 'pb-28' : ''}`}>
@@ -230,6 +238,15 @@ export default function DroneShopPage() {
             {data.points !== null && (
               <p className="text-sm text-gray-700 bg-white rounded-xl border border-sky-200 px-4 py-3 mb-4">
                 現在のポイント: <span className="font-bold text-sky-700">{data.points.toLocaleString('ja-JP')}</span> ポイント
+              </p>
+            )}
+
+            {(data.passes?.length ?? 0) > 0 && (
+              <p className="text-sm text-gray-700 bg-white rounded-xl border border-sky-200 px-4 py-3 mb-4">
+                🎫 時間貸し1時間の無料チケット: <span className="font-bold text-sky-700">{data.passes!.length}</span> 枚
+                <span className="block text-xs text-gray-500">
+                  有効期限: {data.passes!.map((p) => new Date(new Date(p).getTime() + 9 * 3600 * 1000).toISOString().slice(0, 10).replace(/-/g, '/')).join('、')}
+                </span>
               </p>
             )}
 
@@ -330,6 +347,9 @@ export default function DroneShopPage() {
               <li>
                 送料は全国一律{yen(fee.feeJpy)}です。商品の合計が{yen(fee.freeMinJpy)}以上のご注文は送料無料です（沖縄・離島へのお届けは別途送料がかかります。お振込みの前にメールでご連絡します）。
               </li>
+              <li>
+                飛行場（AICHI AIR BASE）でのお受け取りは送料がかかりません。機体1台につき、時間貸し利用1時間の無料チケットを1枚お付けします（ご入金の確認後に発行・有効期限は発行から6か月・ご本人のみ）。
+              </li>
               <li>DJI Care Refresh は、コードをメールでお送りします（送料はかかりません）。</li>
               <li>お支払いは銀行振込のみです（お振込期限は7日以内・振込手数料はお客様のご負担）。</li>
               <li>ポイントは、ご入金の確認後に付与します（ご購入金額の1%・1円未満切り捨て）。</li>
@@ -376,24 +396,53 @@ export default function DroneShopPage() {
               ))}
             </ul>
 
-            <p className="text-sm font-semibold text-gray-800 mb-1">お届け先</p>
+            <p className="text-sm font-semibold text-gray-800 mb-2">受け取り方</p>
+            <div className="space-y-2 mb-4">
+              {(
+                [
+                  ['ship', '🚚 宅配で受け取る', `送料 全国一律${yen(fee.feeJpy)}（商品の合計${yen(fee.freeMinJpy)}以上は無料）`],
+                  ['pickup', '🏁 飛行場で受け取る', '送料なし。機体1台につき、時間貸し1時間の無料チケットを1枚お付けします'],
+                ] as [DroneDelivery, string, string][]
+              ).map(([value, title, desc]) => (
+                <label
+                  key={value}
+                  className={`flex items-start gap-3 border rounded-xl px-3 py-2 cursor-pointer ${
+                    delivery === value ? 'border-sky-500 bg-sky-50' : 'border-gray-300 bg-white'
+                  }`}
+                >
+                  <input type="radio" name="delivery" className="mt-1" checked={delivery === value} onChange={() => setDelivery(value)} />
+                  <span className="text-sm text-gray-800">
+                    <span className="font-semibold">{title}</span>
+                    <span className="block text-xs text-gray-600">{desc}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+
+            <p className="text-sm font-semibold text-gray-800 mb-1">{pickup ? 'お受け取りになる方' : 'お届け先'}</p>
             <p className="text-xs text-gray-500 mb-2">
-              {data?.ship?.address
-                ? '会員情報と前回のご注文から入力しています。変更もできます。'
-                : 'お名前と電話番号は会員情報から入力しています。ご住所は次回から自動で入ります。'}
+              {pickup
+                ? '受け取り場所は当社の飛行場（AICHI AIR BASE）です。日時は、時間貸し利用の開催日の中から、ご入金の確認後にメールでご相談します。'
+                : data?.ship?.address
+                  ? '会員情報と前回のご注文から入力しています。変更もできます。'
+                  : 'お名前と電話番号は会員情報から入力しています。ご住所は次回から自動で入ります。'}
             </p>
             <div className="space-y-2 mb-3">
               <input className={input} placeholder="お名前（法人の場合は法人名とご担当者名）" value={form.shipName} onChange={(e) => setForm({ ...form, shipName: e.target.value })} autoComplete="name" />
-              <input className={input} placeholder="郵便番号（例: 489-0000）" inputMode="numeric" value={form.shipZip} onChange={(e) => setForm({ ...form, shipZip: e.target.value })} autoComplete="postal-code" />
-              <input className={input} placeholder="住所（都道府県から建物名まで）" value={form.shipAddress} onChange={(e) => setForm({ ...form, shipAddress: e.target.value })} autoComplete="street-address" />
+              {!pickup && (
+                <>
+                  <input className={input} placeholder="郵便番号（例: 489-0000）" inputMode="numeric" value={form.shipZip} onChange={(e) => setForm({ ...form, shipZip: e.target.value })} autoComplete="postal-code" />
+                  <input className={input} placeholder="住所（都道府県から建物名まで）" value={form.shipAddress} onChange={(e) => setForm({ ...form, shipAddress: e.target.value })} autoComplete="street-address" />
+                </>
+              )}
               <input className={input} placeholder="電話番号" inputMode="tel" value={form.shipPhone} onChange={(e) => setForm({ ...form, shipPhone: e.target.value })} autoComplete="tel" />
-              <textarea className={input} rows={2} placeholder="連絡事項（任意）" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+              <textarea className={input} rows={2} placeholder={pickup ? '受け取りのご希望日など（任意）' : '連絡事項（任意）'} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
             </div>
 
             <div className="bg-sky-50 border border-sky-200 rounded-xl px-4 py-3 mb-3 text-sm">
               <p className="text-gray-600">商品の合計: {yen(total)}</p>
               <p className="text-gray-600">
-                送料: {shipping > 0 ? yen(shipping) : hasPhysical ? '無料' : 'なし'}
+                送料: {pickup ? 'なし（飛行場で受け取り）' : shipping > 0 ? yen(shipping) : hasPhysical ? '無料' : 'なし'}
                 {shipping > 0 && (
                   <span className="text-xs text-amber-700">（あと{yen(fee.freeMinJpy - total)}で送料無料）</span>
                 )}
@@ -402,6 +451,10 @@ export default function DroneShopPage() {
                 お振込金額 <span className="text-sky-700 font-bold text-lg">{yen(total + shipping)}</span>（税込）
               </p>
               <p className="text-gray-600">付与予定: {pointsFor(total).toLocaleString('ja-JP')}ポイント</p>
+              {passCount > 0 && <p className="text-gray-600">特典: 🎫 時間貸し1時間の無料チケット {passCount}枚</p>}
+              {!pickup && droneUnits > 0 && (
+                <p className="text-xs text-amber-700">飛行場で受け取ると、無料チケット{droneUnits}枚が付きます。</p>
+              )}
               <p className="text-gray-600">お支払い方法: 銀行振込</p>
             </div>
 
@@ -415,7 +468,7 @@ export default function DroneShopPage() {
               {busy ? '送信中...' : '🏦 銀行振込で注文する'}
             </button>
             <p className="text-xs text-gray-500 mt-3">
-              次の画面とメールで振込先口座をご案内します。ご入金の確認（通常1〜3営業日）のあと、発送についてご連絡します。
+              次の画面とメールで振込先口座をご案内します。ご入金の確認（通常1〜3営業日）のあと、{pickup ? 'お受け取りの日時' : '発送'}についてご連絡します。
             </p>
             <button type="button" disabled={busy} onClick={() => setOrdering(false)} className="w-full text-sm text-gray-500 hover:text-gray-700 mt-3 py-1">
               買い物に戻る
