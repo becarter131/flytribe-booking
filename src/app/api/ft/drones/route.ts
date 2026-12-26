@@ -26,7 +26,7 @@ async function access(user: { id: string; drone_buyer: boolean } | null, key: st
 
 async function findBuyer(userId: string | null) {
   if (!userId || !/^[0-9a-f-]{36}$/i.test(userId)) return null
-  const { data } = await supabaseAdmin.from('ft_users').select('id, drone_buyer').eq('id', userId).maybeSingle()
+  const { data } = await supabaseAdmin.from('ft_users').select('id, drone_buyer, name, phone, ship_zip, ship_address').eq('id', userId).maybeSingle()
   return data
 }
 
@@ -79,6 +79,10 @@ export async function GET(req: NextRequest) {
     visible,
     loggedIn: !!user,
     points,
+    // お届け先の初期値。お名前と電話は会員情報から、住所は前回のご注文から
+    ship: user
+      ? { name: user.name, phone: user.phone ?? '', zip: user.ship_zip ?? '', address: user.ship_address ?? '' }
+      : null,
     products: (products ?? []).map((p) => ({ id: p.id, name: p.name, series: p.series, priceJpy: p.price_jpy })),
     orders: (orders ?? []).map((o) => ({
       id: o.id,
@@ -161,6 +165,12 @@ export async function POST(req: NextRequest) {
     .select('id')
     .single()
   if (error) return NextResponse.json({ error: error.message }, { status: 400 })
+
+  // 次のご注文で入力を省けるよう、お届け先を会員情報に覚えておく（電話は未登録のときだけ）
+  await supabaseAdmin
+    .from('ft_users')
+    .update({ ship_zip: v.shipZip, ship_address: v.shipAddress, ...(user.phone ? {} : { phone: v.shipPhone }) })
+    .eq('id', user.id)
 
   const amount = `${total.toLocaleString('ja-JP')}円（税込）`
   const deadlineLabel = jstDateLabel(deadline)

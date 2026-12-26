@@ -26,6 +26,7 @@ interface Data {
   visible: boolean
   loggedIn: boolean
   points: number | null
+  ship: { name: string; phone: string; zip: string; address: string } | null
   products: Product[]
   orders: MyOrder[]
 }
@@ -58,7 +59,20 @@ export default function DroneShopPage() {
     if (userId) params.set('userId', userId)
     if (key) params.set('k', key)
     const res = await fetch(`/api/ft/drones?${params}`, { cache: 'no-store' })
-    if (res.ok) setData((await res.json()) as Data)
+    if (!res.ok) return
+    const d = (await res.json()) as Data
+    setData(d)
+    // お届け先は会員情報から入れておく（入力済みの欄は上書きしない）
+    const s = d.ship
+    if (s) {
+      setForm((f) => ({
+        ...f,
+        shipName: f.shipName || s.name,
+        shipZip: f.shipZip || s.zip,
+        shipAddress: f.shipAddress || s.address,
+        shipPhone: f.shipPhone || s.phone,
+      }))
+    }
   }, [])
 
   useEffect(() => {
@@ -248,7 +262,12 @@ export default function DroneShopPage() {
               </select>
             </label>
 
-            <p className="text-sm font-semibold text-gray-800 mb-2">お届け先</p>
+            <p className="text-sm font-semibold text-gray-800 mb-1">お届け先</p>
+            <p className="text-xs text-gray-500 mb-2">
+              {data?.ship?.address
+                ? '会員情報と前回のご注文から入力しています。変更もできます。'
+                : 'お名前と電話番号は会員情報から入力しています。ご住所は次回から自動で入ります。'}
+            </p>
             <div className="space-y-2 mb-3">
               <input className={input} placeholder="お名前（法人の場合は法人名とご担当者名）" value={form.shipName} onChange={(e) => setForm({ ...form, shipName: e.target.value })} autoComplete="name" />
               <input className={input} placeholder="郵便番号（例: 489-0000）" inputMode="numeric" value={form.shipZip} onChange={(e) => setForm({ ...form, shipZip: e.target.value })} autoComplete="postal-code" />
