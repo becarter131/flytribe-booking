@@ -26,8 +26,7 @@ interface Product {
 interface MyOrder {
   id: string
   status: DroneOrderStatus
-  productName: string
-  quantity: number
+  label: string
   totalJpy: number
   orderedAt: string
 }
@@ -42,6 +41,16 @@ interface Data {
 }
 
 const KEY_NAME = 'ftDroneKey'
+const CART_NAME = 'ftDroneCart' // かごの中身（商品ID → 数）。ログインをはさんでも残るよう端末に覚えておく
+type Cart = Record<string, number>
+const readCart = (): Cart => {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(CART_NAME) ?? '{}')
+    return v && typeof v === 'object' ? (v as Cart) : {}
+  } catch {
+    return {}
+  }
+}
 // ログイン・会員登録のあと、このページへ戻す
 const toLogin = (router: { push: (p: string) => void }) => {
   sessionStorage.setItem('ftReturnTo', '/booking/drones')
@@ -55,8 +64,9 @@ export default function DroneShopPage() {
   const [data, setData] = useState<Data | null>(null)
   const [category, setCategory] = useState<DroneCategory>('drone')
   const [series, setSeries] = useState<string>('all')
-  const [target, setTarget] = useState<Product | null>(null)
-  const [form, setForm] = useState({ quantity: 1, shipName: '', shipZip: '', shipAddress: '', shipPhone: '', note: '' })
+  const [cart, setCart] = useState<Cart>({})
+  const [ordering, setOrdering] = useState(false)
+  const [form, setForm] = useState({ shipName: '', shipZip: '', shipAddress: '', shipPhone: '', note: '' })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -73,6 +83,7 @@ export default function DroneShopPage() {
     if (!res.ok) return
     const d = (await res.json()) as Data
     setData(d)
+    setCart(readCart())
     // お届け先は会員情報から入れておく（入力済みの欄は上書きしない）
     const s = d.ship
     if (s) {
@@ -93,31 +104,46 @@ export default function DroneShopPage() {
     void run()
   }, [load])
 
-  const openOrder = (p: Product) => {
+  // かごの数を変える（0で取り出す）
+  const setQty = (id: string, n: number) => {
+    const next = { ...readCart() }
+    if (n <= 0) delete next[id]
+    else next[id] = Math.min(n, MAX_QUANTITY)
+    localStorage.setItem(CART_NAME, JSON.stringify(next))
+    setCart(next)
+  }
+
+  const openOrder = () => {
     if (!localStorage.getItem('ftUserId')) {
       toLogin(router)
       return
     }
     setError(null)
-    setForm((f) => ({ ...f, quantity: 1 }))
-    setTarget(p)
+    setOrdering(true)
   }
 
   const submit = async () => {
     const userId = localStorage.getItem('ftUserId')
-    if (!userId || !target) return
+    if (!userId || lines.length === 0) return
     setBusy(true)
     setError(null)
     try {
       const res = await fetch('/api/ft/drones', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId, productId: target.id, ...form, key: localStorage.getItem(KEY_NAME) ?? undefined }),
+        body: JSON.stringify({
+          userId,
+          items: lines.map((l) => ({ productId: l.product.id, quantity: l.quantity })),
+          ...form,
+          key: localStorage.getItem(KEY_NAME) ?? undefined,
+        }),
       })
       const body = (await res.json().catch(() => ({}))) as { error?: string; orderId?: string }
       if (res.ok && body.orderId) {
-        // ブラウザの「戻る」でこの画面に戻ったとき、送信中の入力欄が残らないよう先に閉じておく（履歴も更新）
-        setTarget(null)
+        // ブラウザの「戻る」でこの画面に戻ったとき、送信中の入力欄が残らないよう先に閉じておく（かごは空にし、履歴も更新）
+        localStorage.removeItem(CART_NAME)
+        setCart({})
+        setOrdering(false)
         setBusy(false)
         void load()
         router.push(`/booking/drones/order/${body.orderId}`)
@@ -135,11 +161,31 @@ export default function DroneShopPage() {
   const products = allProducts.filter((p) => p.category === category)
   const seriesList = SERIES_ORDER.filter((s) => products.some((p) => p.series === s))
   const shown = series === 'all' ? seriesList : seriesList.filter((s) => s === series)
-  const total = target ? target.priceJpy * form.quantity : 0
+  // かごの中身（掲載が終わった商品は数えない）
+  const lines = allProducts.filter((p) => cart[p.id] > 0).map((p) => ({ product: p, quantity: Math.min(cart[p.id], MAX_QUANTITY) }))
+  const count = lines.reduce((sum, l) => sum + l.quantity, 0)
+  const total = lines.reduce((sum, l) => sum + l.product.priceJpy * l.quantity, 0)
+  const stepper = (p: Product, q: number) => (
+    <div className="shrink-0 flex items-center border border-sky-300 rounded-lg overflow-hidden">
+      <button type="button" aria-label="1つ減らす" onClick={() => setQty(p.id, q - 1)} className="w-9 h-9 text-lg text-sky-700 hover:bg-sky-50">
+        −
+      </button>
+      <span className="w-7 text-center text-sm font-semibold text-gray-800">{q}</span>
+      <button
+        type="button"
+        aria-label="1つ増やす"
+        disabled={q >= MAX_QUANTITY}
+        onClick={() => setQty(p.id, q + 1)}
+        className="w-9 h-9 text-lg text-sky-700 hover:bg-sky-50 disabled:opacity-30"
+      >
+        ＋
+      </button>
+    </div>
+  )
   const filled = form.shipName.trim() && form.shipZip.trim() && form.shipAddress.trim() && form.shipPhone.trim()
 
   return (
-    <main className="min-h-screen bg-gradient-to-br from-sky-50 to-blue-100 px-4 py-8">
+    <main className={`min-h-screen bg-gradient-to-br from-sky-50 to-blue-100 px-4 py-8 ${count > 0 ? 'pb-28' : ''}`}>
       <div className="max-w-2xl mx-auto">
         <Link href="/booking" className="text-sm text-sky-700 hover:underline">
           ← トップに戻る
@@ -189,7 +235,7 @@ export default function DroneShopPage() {
                     <li key={o.id}>
                       <Link href={`/booking/drones/order/${o.id}`} className="flex items-center justify-between gap-3 py-2 hover:bg-sky-50">
                         <span className="text-gray-800">
-                          {o.productName} × {o.quantity}
+                          {o.label}
                           <span className="block text-xs text-gray-500">{yen(o.totalJpy)}</span>
                         </span>
                         <span className="shrink-0 text-xs text-sky-700">{STATUS_LABEL[o.status]} ›</span>
@@ -251,13 +297,17 @@ export default function DroneShopPage() {
                           </p>
                           <p className="text-xs text-gray-500">{pointsFor(p.priceJpy).toLocaleString('ja-JP')}ポイント付与</p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => openOrder(p)}
-                          className="shrink-0 bg-sky-600 text-white text-sm font-semibold px-4 py-2 rounded-lg hover:bg-sky-700"
-                        >
-                          注文する
-                        </button>
+                        {cart[p.id] > 0 ? (
+                          stepper(p, Math.min(cart[p.id], MAX_QUANTITY))
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setQty(p.id, 1)}
+                            className="shrink-0 bg-sky-600 text-white text-sm font-semibold px-3 py-2 rounded-lg hover:bg-sky-700"
+                          >
+                            かごに入れる
+                          </button>
+                        )}
                       </div>
                     ))}
                 </div>
@@ -270,6 +320,7 @@ export default function DroneShopPage() {
             )}
 
             <ul className="text-xs text-gray-500 list-disc pl-4 space-y-1 mt-2">
+              <li>複数の商品は、かごに入れてまとめて1回でご注文いただけます（お振込みも1回です）。</li>
               <li>お支払いは銀行振込のみです（お振込期限は7日以内・振込手数料はお客様のご負担）。</li>
               <li>ポイントは、ご入金の確認後に付与します（ご購入金額の1%・1円未満切り捨て）。</li>
               <li>発送の時期は、ご入金の確認後にメールでお知らせします。</li>
@@ -278,26 +329,35 @@ export default function DroneShopPage() {
         )}
       </div>
 
-      {target && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center px-4 z-50" onClick={() => !busy && setTarget(null)}>
-          <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-md max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-            <h2 className="font-bold text-gray-800 mb-1">ご注文の内容</h2>
-            <p className="text-sm text-gray-600 mb-3">{target.name}</p>
+      {count > 0 && !ordering && (
+        <div className="fixed bottom-0 inset-x-0 z-40 bg-white border-t border-sky-200 shadow-[0_-4px_12px_rgba(0,0,0,0.08)] px-4 py-3">
+          <div className="max-w-2xl mx-auto flex items-center justify-between gap-3">
+            <p className="text-sm text-gray-700 min-w-0">
+              🛒 かご {count}点
+              <span className="block text-sky-700 font-bold text-lg leading-tight">{yen(total)}</span>
+            </p>
+            <button type="button" onClick={openOrder} className="shrink-0 bg-sky-600 text-white font-semibold px-5 py-3 rounded-lg hover:bg-sky-700">
+              ご注文へ進む
+            </button>
+          </div>
+        </div>
+      )}
 
-            <label className="block text-sm text-gray-700 mb-3">
-              数量
-              <select
-                value={form.quantity}
-                onChange={(e) => setForm({ ...form, quantity: Number(e.target.value) })}
-                className={`${input} mt-1`}
-              >
-                {Array.from({ length: MAX_QUANTITY }, (_, i) => i + 1).map((n) => (
-                  <option key={n} value={n}>
-                    {n}
-                  </option>
-                ))}
-              </select>
-            </label>
+      {ordering && lines.length > 0 && (
+        <div className="fixed inset-0 bg-black/40 flex items-center justify-center px-4 z-50" onClick={() => !busy && setOrdering(false)}>
+          <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-md max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
+            <h2 className="font-bold text-gray-800 mb-2">ご注文の内容</h2>
+            <ul className="divide-y divide-gray-100 mb-4">
+              {lines.map((l) => (
+                <li key={l.product.id} className="py-2 flex items-center justify-between gap-3">
+                  <span className="min-w-0 text-sm text-gray-800 break-words">
+                    {l.product.name}
+                    <span className="block text-xs text-gray-500">{yen(l.product.priceJpy * l.quantity)}</span>
+                  </span>
+                  {stepper(l.product, l.quantity)}
+                </li>
+              ))}
+            </ul>
 
             <p className="text-sm font-semibold text-gray-800 mb-1">お届け先</p>
             <p className="text-xs text-gray-500 mb-2">
@@ -333,8 +393,8 @@ export default function DroneShopPage() {
             <p className="text-xs text-gray-500 mt-3">
               次の画面とメールで振込先口座をご案内します。ご入金の確認（通常1〜3営業日）のあと、発送についてご連絡します。
             </p>
-            <button type="button" disabled={busy} onClick={() => setTarget(null)} className="w-full text-sm text-gray-500 hover:text-gray-700 mt-3 py-1">
-              キャンセル
+            <button type="button" disabled={busy} onClick={() => setOrdering(false)} className="w-full text-sm text-gray-500 hover:text-gray-700 mt-3 py-1">
+              買い物に戻る
             </button>
           </div>
         </div>

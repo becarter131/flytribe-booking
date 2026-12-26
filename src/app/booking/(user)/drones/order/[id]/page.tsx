@@ -9,8 +9,7 @@ import { STATUS_LABEL, type DroneOrderStatus } from '@/lib/drones'
 
 interface OrderInfo {
   status: DroneOrderStatus
-  productName: string
-  quantity: number
+  items: { name: string; quantity: number }[]
   totalJpy: number
   points: number
   transferDeadline: string | null
@@ -48,7 +47,7 @@ export default function DroneOrderPage() {
       {list.map(([k, v]) => (
         <div key={k} className={`flex border-b last:border-b-0 ${tone === 'sky' ? 'border-sky-100' : 'border-gray-100'}`}>
           <dt className={`w-28 shrink-0 text-gray-600 px-3 py-2 ${tone === 'sky' ? 'bg-sky-50' : 'bg-gray-50'}`}>{k}</dt>
-          <dd className="px-3 py-2 font-semibold text-gray-800 break-words min-w-0">{v}</dd>
+          <dd className="px-3 py-2 font-semibold text-gray-800 break-words min-w-0 whitespace-pre-line">{v}</dd>
         </div>
       ))}
     </dl>
@@ -72,7 +71,7 @@ export default function DroneOrderPage() {
             )}
             {rows(
               [
-                ['商品', `${order.productName} × ${order.quantity}`],
+                ['商品', order.items.map((i) => `${i.name} × ${i.quantity}`).join('\n')],
                 [order.status === 'pending' ? 'お振込金額' : '金額', `${order.totalJpy.toLocaleString('ja-JP')}円（税込）`],
                 ...(order.transferDeadline ? ([['お振込期限', dateLabel(order.transferDeadline)]] as [string, string][]) : []),
                 ['状況', STATUS_LABEL[order.status]],

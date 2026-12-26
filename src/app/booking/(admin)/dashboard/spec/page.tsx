@@ -678,6 +678,7 @@ export default function SpecPage() {
           <table className={TABLE_CLS}>
             <tbody>
               {[
+                ['2026-12-26', '機体販売ショップにかごを追加。複数の商品をまとめて1回で注文でき、振込も1回になる。かごの中身は端末の localStorage（ftDroneCart）に置く。注文の明細は ft_drone_orders.items（jsonb: productId / name / unitPriceJpy / quantity）に入れ、価格と商品名は注文時にデータベースの値で確定する。1商品は5個まで、1注文は20種類まで。ポイントは合計金額の1%'],
                 ['2026-12-26', '機体販売ショップに DJI Care Refresh（26点）とアクセサリー（76点）、機体セット3点を追加。商品の種類 ft_drone_products.category（drone / care / accessory）を追加し、利用者画面と管理画面で種類を切り替えて表示する。お届け先はお名前・電話を会員情報から、郵便番号と住所は前回の注文（ft_users.ship_zip / ship_address）から自動で入れる'],
                 ['2026-12-25', '機体販売ショップに案内用リンクを追加（/booking/drones?k=<鍵>）。公開前でも、このリンクを開いた人は商品を見られ、会員登録かログインをすれば注文できる（管理者による許可の操作は不要）。ログインした会員が正しい鍵で開くと drone_buyer が自動で付き、次からは鍵なしで開ける。鍵は ft_drone_shop.invite_key に置き、管理画面「🛒 機体販売」に表示・コピー・作り直しのボタンがある。作り直すと前のリンクは無効になる。鍵は端末の localStorage（ftDroneKey）に覚え、ログイン後は ftReturnTo でこのページへ戻す'],
                 ['2026-12-25', '機体販売ショップを、公開前でも指定した会員にだけ見せられるようにした。会員ごとの印 ft_users.drone_buyer を追加（時間貸しの試作の印 hourly_tester とは別）。管理画面「🛒 機体販売」の「見せる会員」で切り替える。非公開の間は、この印のある会員がログインしたときだけ商品が見え、注文できる'],

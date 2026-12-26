@@ -1,7 +1,8 @@
 // 機体販売ショップで、画面とサーバーの両方が使う決まり
 
 export const POINT_RATE = 0.01 // 購入金額に対するポイントの割合
-export const MAX_QUANTITY = 5 // 1回の注文で買える数
+export const MAX_QUANTITY = 5 // 1回の注文で、1つの商品を買える数
+export const MAX_CART_LINES = 20 // 1回の注文に入れられる商品の種類
 export const MAX_PENDING_ORDERS = 3 // 1人が同時に持てる振込待ちの注文
 
 // 付与されるポイント（1円未満切り捨て）。入金確認時の計算（ft_drone_confirm）と同じ式
@@ -25,3 +26,19 @@ export const STATUS_LABEL: Record<DroneOrderStatus, string> = {
   shipped: '発送済み',
   cancelled: '取り消し',
 }
+
+// 注文の明細（1注文に複数の商品。ft_drone_orders.items に入れる）
+export interface DroneOrderItem {
+  productId?: string | null
+  name: string
+  unitPriceJpy: number | null
+  quantity: number
+}
+// メール用の商品の行
+export const itemMailLines = (items: DroneOrderItem[]): string[] =>
+  items.length === 1
+    ? [`商品: ${items[0].name} × ${items[0].quantity}`]
+    : ['商品:', ...items.map((i) => `  ・${i.name} × ${i.quantity}`)]
+// 件名や一覧用の短い呼び名
+export const itemsLabel = (items: DroneOrderItem[]): string =>
+  items.length === 0 ? '' : items.length === 1 ? `${items[0].name} × ${items[0].quantity}` : `${items[0].name} ほか${items.length - 1}点`

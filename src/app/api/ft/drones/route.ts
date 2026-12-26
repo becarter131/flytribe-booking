@@ -4,7 +4,15 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { BANK_ACCOUNT, bankLines, jstDateLabel, TRANSFER_DEADLINE_DAYS } from '@/lib/bank'
 import { mailBody, notifyAdmins, sendMail } from '@/lib/notify'
 import { pointsBalance } from '@/lib/hourly-server'
-import { MAX_PENDING_ORDERS, MAX_QUANTITY, pointsFor } from '@/lib/drones'
+import {
+  itemMailLines,
+  itemsLabel,
+  MAX_CART_LINES,
+  MAX_PENDING_ORDERS,
+  MAX_QUANTITY,
+  pointsFor,
+  type DroneOrderItem,
+} from '@/lib/drones'
 import { SITE_URL } from '@/lib/site'
 
 // 機体販売ショップ（利用者向け）。支払いは銀行振込のみ。
@@ -36,15 +44,14 @@ export async function GET(req: NextRequest) {
     if (!/^[0-9a-f-]{36}$/i.test(orderId)) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     const { data: o } = await supabaseAdmin
       .from('ft_drone_orders')
-      .select('status, product_name, quantity, total_jpy, points, transfer_deadline')
+      .select('status, items, total_jpy, points, transfer_deadline')
       .eq('id', orderId)
       .maybeSingle()
     if (!o) return NextResponse.json({ error: 'Not found' }, { status: 404 })
     const waiting = o.status === 'pending'
     return NextResponse.json({
       status: o.status,
-      productName: o.product_name,
-      quantity: o.quantity,
+      items: ((o.items ?? []) as DroneOrderItem[]).map((i) => ({ name: i.name, unitPriceJpy: i.unitPriceJpy, quantity: i.quantity })),
       totalJpy: o.total_jpy,
       // 付与済みならその数、振込待ちなら予定の数
       points: waiting ? pointsFor(o.total_jpy) : o.points,
@@ -66,7 +73,7 @@ export async function GET(req: NextRequest) {
     user
       ? supabaseAdmin
           .from('ft_drone_orders')
-          .select('id, status, product_name, quantity, total_jpy, created_at')
+          .select('id, status, items, total_jpy, created_at')
           .eq('user_id', user.id)
           .order('created_at', { ascending: false })
           .limit(20)
@@ -87,8 +94,7 @@ export async function GET(req: NextRequest) {
     orders: (orders ?? []).map((o) => ({
       id: o.id,
       status: o.status,
-      productName: o.product_name,
-      quantity: o.quantity,
+      label: itemsLabel((o.items ?? []) as DroneOrderItem[]),
       totalJpy: o.total_jpy,
       orderedAt: o.created_at,
     })),
@@ -97,8 +103,10 @@ export async function GET(req: NextRequest) {
 
 const schema = z.object({
   userId: z.uuid(),
-  productId: z.uuid(),
-  quantity: z.number().int().min(1).max(MAX_QUANTITY),
+  items: z
+    .array(z.object({ productId: z.uuid(), quantity: z.number().int().min(1).max(MAX_QUANTITY) }))
+    .min(1)
+    .max(MAX_CART_LINES),
   shipName: z.string().trim().min(1).max(60),
   shipZip: z.string().trim().regex(/^\d{3}-?\d{4}$/),
   shipAddress: z.string().trim().min(5).max(200),
@@ -124,13 +132,18 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: '機体販売ショップは準備中です' }, { status: 403 })
   }
 
-  const { data: product } = await supabaseAdmin
-    .from('ft_drone_products')
-    .select('id, name, price_jpy')
-    .eq('id', v.productId)
-    .eq('is_active', true)
-    .maybeSingle()
-  if (!product) return NextResponse.json({ error: '商品が見つかりません' }, { status: 404 })
+  // 価格と商品名は、送られてきた値ではなくデータベースの今の値を使う
+  const ids = v.items.map((i) => i.productId)
+  if (new Set(ids).size !== ids.length) return NextResponse.json({ error: '入力内容を確認してください' }, { status: 400 })
+  const { data: found } = await supabaseAdmin.from('ft_drone_products').select('id, name, price_jpy').in('id', ids).eq('is_active', true)
+  const byId = new Map((found ?? []).map((p) => [p.id, p]))
+  if (byId.size !== ids.length) {
+    return NextResponse.json({ error: '販売を終了した商品が入っています。画面を読み込み直して、かごの中身をご確認ください' }, { status: 404 })
+  }
+  const items: DroneOrderItem[] = v.items.map((i) => {
+    const p = byId.get(i.productId)!
+    return { productId: p.id, name: p.name, unitPriceJpy: p.price_jpy, quantity: i.quantity }
+  })
 
   const { count } = await supabaseAdmin
     .from('ft_drone_orders')
@@ -144,16 +157,18 @@ export async function POST(req: NextRequest) {
     )
   }
 
-  const total = product.price_jpy * v.quantity
+  const total = items.reduce((sum, i) => sum + (i.unitPriceJpy ?? 0) * i.quantity, 0)
   const deadline = new Date(Date.now() + TRANSFER_DEADLINE_DAYS * 24 * 3600 * 1000).toISOString()
   const { data: order, error } = await supabaseAdmin
     .from('ft_drone_orders')
     .insert({
       user_id: user.id,
-      product_id: product.id,
-      product_name: product.name,
-      unit_price_jpy: product.price_jpy,
-      quantity: v.quantity,
+      // 1商品だけの注文は従来どおりの列にも入れる。複数のときは items が正
+      product_id: items.length === 1 ? items[0].productId : null,
+      product_name: itemsLabel(items),
+      unit_price_jpy: items.length === 1 ? items[0].unitPriceJpy : null,
+      quantity: items.reduce((sum, i) => sum + i.quantity, 0),
+      items,
       total_jpy: total,
       transfer_deadline: deadline,
       ship_name: v.shipName,
@@ -175,7 +190,7 @@ export async function POST(req: NextRequest) {
   const amount = `${total.toLocaleString('ja-JP')}円（税込）`
   const deadlineLabel = jstDateLabel(deadline)
   const points = pointsFor(total)
-  const item = `${product.name} × ${v.quantity}`
+  const item = itemsLabel(items)
   // 応答を返す前に送信まで終わらせる（待たずに返すと Vercel で処理が止められることがある）
   await Promise.all([
     sendMail(
@@ -187,7 +202,7 @@ export async function POST(req: NextRequest) {
         'ご注文ありがとうございます。下記の口座へお振込みをお願いします。',
         'ご入金を確認しましたら、発送についてメールでご連絡します。',
         '',
-        `商品: ${item}`,
+        ...itemMailLines(items),
         `お振込金額: ${amount}`,
         `お振込期限: ${deadlineLabel}`,
         `付与予定のポイント: ${points.toLocaleString('ja-JP')}ポイント（ご入金の確認後）`,
@@ -216,7 +231,7 @@ export async function POST(req: NextRequest) {
         '',
         `注文者: ${user.name}${user.company_name ? `（${user.company_name}）` : ''}`,
         `メール: ${user.email}`,
-        `商品: ${item}`,
+        ...itemMailLines(items),
         `金額: ${amount}`,
         `振込期限: ${deadlineLabel}`,
         `お届け先: ${v.shipName} 様 〒${v.shipZip} ${v.shipAddress} 電話 ${v.shipPhone}`,

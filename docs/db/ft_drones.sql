@@ -98,3 +98,9 @@ alter table ft_users add column if not exists ship_address text;
 
 -- 商品の種類（機体 / Care Refresh / アクセサリー）
 alter table ft_drone_products add column if not exists category text not null default 'drone' check (category in ('drone','care','accessory'));
+
+-- かご（1注文に複数の商品）。明細は items に [{productId, name, unitPriceJpy, quantity}] で入れる
+alter table ft_drone_orders drop constraint if exists ft_drone_orders_quantity_check;
+alter table ft_drone_orders add constraint ft_drone_orders_quantity_check check (quantity >= 1);
+alter table ft_drone_orders alter column unit_price_jpy drop not null;
+alter table ft_drone_orders add column if not exists items jsonb not null default '[]'::jsonb;

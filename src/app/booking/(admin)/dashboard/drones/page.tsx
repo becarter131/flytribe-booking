@@ -21,8 +21,7 @@ interface Product {
 interface Order {
   id: string
   status: 'pending' | 'paid' | 'shipped' | 'cancelled'
-  productName: string
-  quantity: number
+  items: { name: string; unitPriceJpy: number | null; quantity: number }[]
   totalJpy: number
   points: number
   orderedAt: string
@@ -303,9 +302,16 @@ export default function DronesAdminPage() {
                       {o.shippedAt && ` ／ 発送 ${day(o.shippedAt)}`}
                     </span>
                   </div>
-                  <p className="font-semibold text-gray-800 break-words">
-                    {o.productName} × {o.quantity}
-                  </p>
+                  <ul className="font-semibold text-gray-800 break-words">
+                    {o.items.map((i, n) => (
+                      <li key={n}>
+                        {i.name} × {i.quantity}
+                        {o.items.length > 1 && i.unitPriceJpy !== null && (
+                          <span className="font-normal text-xs text-gray-500">（{yen(i.unitPriceJpy * i.quantity)}）</span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
                   <p className="text-gray-800">
                     {yen(o.totalJpy)}
                     {o.status !== 'pending' && o.status !== 'cancelled' && (

@@ -5,6 +5,7 @@ import { supabaseAdmin } from '@/lib/supabase'
 import { requireAdmin } from '@/lib/admin-auth'
 import { mailBody, sendMail } from '@/lib/notify'
 import { SITE_URL } from '@/lib/site'
+import { itemMailLines, type DroneOrderItem } from '@/lib/drones'
 
 // 機体販売ショップの管理（管理者用）:
 // 注文の入金確認（ポイント付与）・発送済み・取り消し、商品の価格と掲載、ショップの公開、公開前に見せる会員の指定
@@ -32,7 +33,7 @@ export async function GET(req: NextRequest) {
     supabaseAdmin
       .from('ft_drone_orders')
       .select(
-        'id, status, product_name, quantity, total_jpy, points, created_at, transfer_deadline, paid_at, shipped_at, ship_name, ship_zip, ship_address, ship_phone, note, user:ft_users(name, email, phone, company_name)'
+        'id, status, items, total_jpy, points, created_at, transfer_deadline, paid_at, shipped_at, ship_name, ship_zip, ship_address, ship_phone, note, user:ft_users(name, email, phone, company_name)'
       )
       .or(`status.in.(pending,paid),created_at.gte.${since}`)
       .order('created_at', { ascending: false })
@@ -62,8 +63,7 @@ export async function GET(req: NextRequest) {
       return {
         id: o.id,
         status: o.status,
-        productName: o.product_name,
-        quantity: o.quantity,
+        items: ((o.items ?? []) as DroneOrderItem[]).map((i) => ({ name: i.name, unitPriceJpy: i.unitPriceJpy, quantity: i.quantity })),
         totalJpy: o.total_jpy,
         points: o.points,
         orderedAt: o.created_at,
@@ -99,7 +99,7 @@ const actionSchema = z.discriminatedUnion('action', [
   }),
 ])
 
-const ORDER_COLUMNS = 'id, product_name, quantity, total_jpy, points, user:ft_users(name, email, phone, company_name)'
+const ORDER_COLUMNS = 'id, items, total_jpy, points, user:ft_users(name, email, phone, company_name)'
 
 export async function POST(req: NextRequest) {
   const denied = await requireAdmin(req)
@@ -159,7 +159,7 @@ export async function POST(req: NextRequest) {
           'ご入金を確認しました。ありがとうございます。',
           '発送しましたら、あらためてメールでお知らせします。',
           '',
-          `商品: ${order.product_name} × ${order.quantity}`,
+          ...itemMailLines((order.items ?? []) as DroneOrderItem[]),
           `金額: ${yen(order.total_jpy)}`,
           `付与したポイント: ${points.toLocaleString('ja-JP')}ポイント`,
           '',
@@ -184,19 +184,19 @@ export async function POST(req: NextRequest) {
 
   const user = userOf(order.user)
   if (user?.email) {
-    const item = `${order.product_name} × ${order.quantity}`
+    const itemLines = itemMailLines((order.items ?? []) as DroneOrderItem[])
     await sendMail(
       user.email,
       a.action === 'ship' ? '【フライトライブ】商品を発送しました' : '【フライトライブ】ご注文を取り消しました',
       mailBody(
         a.action === 'ship'
-          ? [`${user.name} 様`, '', 'ご注文の商品を発送しました。到着までしばらくお待ちください。', '', `商品: ${item}`]
+          ? [`${user.name} 様`, '', 'ご注文の商品を発送しました。到着までしばらくお待ちください。', '', ...itemLines]
           : [
               `${user.name} 様`,
               '',
               '機体のご注文を取り消しましたのでお知らせします。',
               '',
-              `商品: ${item}`,
+              ...itemLines,
               `金額: ${yen(order.total_jpy)}`,
               '',
               'すでにお振込み済みの場合や、お心当たりのない場合は、お手数ですがお問い合わせフォームからご連絡ください。',
