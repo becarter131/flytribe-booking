@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
+import { CHARTER_OPTIONS, optionRows, rowsTotal, type CharterOptions } from '@/lib/charter'
 import Link from 'next/link'
 import { useParams, useRouter } from 'next/navigation'
 import type { FtDateState } from '@/lib/ft'
@@ -113,6 +114,8 @@ export default function ReserveCalendarPage() {
   const [partIds, setPartIds] = useState<string[]>([])
   // 人数分のチケットコード（人数変更で入力欄の数が変わる）
   const [couponCodes, setCouponCodes] = useState<string[]>([''])
+  // 貸切のオプション（数量）と、別途見積りの相談
+  const [opts, setOpts] = useState<CharterOptions>({})
   const [submitting, setSubmitting] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const [apiError, setApiError] = useState<string | null>(null)
@@ -209,6 +212,7 @@ export default function ReserveCalendarPage() {
           partySize,
           couponCodes: codes,
           ...(partIds.length > 0 ? { partIds } : {}),
+          ...(slug === 'charter' ? { options: opts } : {}),
         }),
       })
       const body = await res.json().catch(() => ({}))
@@ -225,6 +229,7 @@ export default function ReserveCalendarPage() {
         )
         setSelected(null)
         setPartIds([])
+        setOpts({})
         setCouponCodes(Array.from({ length: partySize }, () => ''))
         fetchMonth()
         fetchMine()
@@ -625,6 +630,68 @@ export default function ReserveCalendarPage() {
                 ))}
               </div>
             </div>
+            {slug === 'charter' && (
+              <div className="mb-4 border border-gray-200 rounded-xl p-3">
+                <p className="text-sm font-semibold text-gray-700">オプション（任意・税込）</p>
+                <p className="text-xs text-gray-500 mb-2">
+                  貸切利用券とは別に、ご利用後に請求書でご請求します。プレハブは貸切利用に含まれます。
+                </p>
+                <div className="space-y-2">
+                  {CHARTER_OPTIONS.map((d) => {
+                    const n = opts[d.key] ?? 0
+                    const set = (v: number) => setOpts((p) => ({ ...p, [d.key]: Math.max(0, Math.min(d.max, v)) }))
+                    const step = (delta: number) => setOpts((p) => ({ ...p, [d.key]: Math.max(0, Math.min(d.max, (p[d.key] ?? 0) + delta)) }))
+                    return (
+                      <div key={d.key} className="flex items-center justify-between gap-2 text-sm">
+                        <span className="text-gray-700">
+                          {d.label}
+                          <span className="block text-xs text-gray-500">
+                            +{d.unitJpy.toLocaleString('ja-JP')}円 / {d.unitLabel}
+                          </span>
+                        </span>
+                        {d.max === 1 ? (
+                          <label className="flex items-center gap-1 shrink-0 text-gray-700">
+                            <input type="checkbox" checked={n > 0} onChange={(e) => set(e.target.checked ? 1 : 0)} className="w-4 h-4" />
+                            利用する
+                          </label>
+                        ) : (
+                          <span className="flex items-center gap-1 shrink-0">
+                            <button type="button" aria-label={`${d.label}を1つ減らす`} onClick={() => step(-1)} className="w-8 h-8 border border-gray-300 rounded-lg text-gray-700">
+                              −
+                            </button>
+                            <input
+                              inputMode="numeric"
+                              aria-label={`${d.label}の数`}
+                              value={n}
+                              onChange={(e) => set(Number(e.target.value.replace(/[^0-9]/g, '')) || 0)}
+                              className="w-12 h-8 border border-gray-300 rounded-lg text-center"
+                            />
+                            <button type="button" aria-label={`${d.label}を1つ増やす`} onClick={() => step(1)} className="w-8 h-8 border border-gray-300 rounded-lg text-gray-700">
+                              ＋
+                            </button>
+                          </span>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+                <label className="block text-sm text-gray-700 mt-3 mb-1">
+                  機体レンタル・講師派遣などのご相談（別途お見積り）
+                </label>
+                <textarea
+                  value={opts.other ?? ''}
+                  onChange={(e) => setOpts((p) => ({ ...p, other: e.target.value }))}
+                  maxLength={500}
+                  rows={2}
+                  placeholder="ご希望があればご記入ください"
+                  className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500"
+                />
+                <p className="text-sm text-gray-800 mt-2">
+                  オプションの合計: <span className="font-semibold">{rowsTotal(optionRows(opts)).toLocaleString('ja-JP')}円</span>
+                  <span className="text-xs text-gray-500">（税込・別途見積りを除く）</span>
+                </p>
+              </div>
+            )}
             <button
               type="button"
               onClick={submitRequest}

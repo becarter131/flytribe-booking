@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
 import { applyCrossBlock, computeOwnState } from '@/lib/ft'
 import { mailBody, notifyAdmins, sendMail } from '@/lib/notify'
+import { CHARTER_OPTIONS, optionLines, type CharterOptions } from '@/lib/charter'
 import { partCounts, SESSION_SLUG, sessionLines, sessionOn } from '@/lib/sessions'
 
 const schema = z.object({
@@ -14,6 +15,16 @@ const schema = z.object({
   couponCodes: z.array(z.string().min(1).max(30)).max(30).optional(), // 人数分のチケットコード
   couponCode: z.string().max(30).optional(), // 旧形式（互換用）
   partIds: z.array(z.uuid()).max(3).optional(), // 訓練会: 参加する部（部のある開催日は必須）
+  // 貸切: オプション（数量）と、別途見積りの相談
+  options: z
+    .object({
+      landB: z.number().int().min(0).max(1).optional(),
+      chair: z.number().int().min(0).max(100).optional(),
+      desk: z.number().int().min(0).max(50).optional(),
+      projector: z.number().int().min(0).max(1).optional(),
+      other: z.string().max(500).optional(),
+    })
+    .optional(),
 })
 
 // 予約リクエストを登録する（他区分で確定済みの日は不可）
@@ -24,6 +35,16 @@ export async function POST(req: NextRequest) {
   }
   const { activitySlug, userId, date, partySize, couponCodes, couponCode } = parsed.data
   const chosenPartIds = [...new Set(parsed.data.partIds ?? [])]
+  // オプションは貸切だけ。0 のものは保存しない
+  const rawOptions = activitySlug === 'charter' ? parsed.data.options : undefined
+  const options: CharterOptions = {}
+  for (const d of CHARTER_OPTIONS) {
+    const n = rawOptions?.[d.key] ?? 0
+    if (n > 0) options[d.key] = n
+  }
+  const other = rawOptions?.other?.trim()
+  if (other) options.other = other
+  const hasOptions = Object.keys(options).length > 0
 
   // チケットコードは全区分で必須（人数分）。大文字小文字は区別しない
   const codes = (couponCodes ?? (couponCode ? [couponCode] : []))
@@ -210,6 +231,7 @@ export async function POST(req: NextRequest) {
       party_size: partySize,
       // 登録順に並べて保存する
       part_ids: sessionParts.filter((p) => chosenPartIds.includes(p.id)).map((p) => p.id),
+      ...(hasOptions ? { options } : {}),
     })
     .select('id')
     .single()
@@ -250,6 +272,7 @@ export async function POST(req: NextRequest) {
         `利用区分: ${activity.name}`,
         ...(activity.slug === SESSION_SLUG && session ? sessionLines(session, chosenPartIds) : []),
         `人数: ${unitLabel}`,
+        ...optionLines(options),
         '',
         '現時点では仮予約です。管理者の承認により予約が確定した際は、あらためてご連絡します。',
       ])
@@ -265,6 +288,7 @@ export async function POST(req: NextRequest) {
       ...(activity.slug === SESSION_SLUG && session ? sessionLines(session, chosenPartIds) : []),
       `申込者: ${user?.name ?? '不明'}（${user?.email ?? '-'} / ${user?.phone ?? '-'}）`,
       `人数: ${unitLabel}`,
+      ...optionLines(options),
       `この日の合計: ${current + partySize}${unit}（確定の目安: ${minParticipants}${unit}〜）`,
       '',
       `管理画面: ${SITE_URL}/booking/dashboard`,

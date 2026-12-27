@@ -12,6 +12,7 @@ interface RequestDetail {
   couponCodes: string[]
   createdAt: string
   status: 'active' | 'rejected'
+  optionLines?: string[] // 貸切: 選ばれたオプション
 }
 
 interface FtAdminRow {
@@ -1079,6 +1080,9 @@ export default function DashboardPage() {
                 🧭 経営方針
               </Link>
             )}
+            <Link href="/booking/dashboard/billing" className="text-sky-600 hover:underline">
+              🧾 請求書・領収書
+            </Link>
             <Link href="/booking/dashboard/drones" className="text-sky-600 hover:underline">
               🛒 機体販売
             </Link>
@@ -1403,6 +1407,11 @@ export default function DashboardPage() {
                           <span className="text-xs text-gray-400">
                             申込: {new Date(r.createdAt).toLocaleString('ja-JP')}
                           </span>
+                          {r.optionLines && r.optionLines.length > 0 && (
+                            <span className="basis-full text-xs text-amber-800 bg-amber-50 rounded px-2 py-1 whitespace-pre-line">
+                              {r.optionLines.join('\n')}
+                            </span>
+                          )}
                         </li>
                       ))}
                     </ul>

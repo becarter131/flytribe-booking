@@ -2,6 +2,7 @@ import { SITE_URL } from '@/lib/site'
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { supabaseAdmin } from '@/lib/supabase'
+import { optionLines, type CharterOptions } from '@/lib/charter'
 import { requireAdmin } from '@/lib/admin-auth'
 import { computeOwnState } from '@/lib/ft'
 import { mailBody, notifyAdmins, sendMail } from '@/lib/notify'
@@ -26,7 +27,7 @@ export async function GET(req: NextRequest) {
     supabaseAdmin
       .from('ft_requests')
       .select(
-        'id, activity_id, date, party_size, status, created_at, part_ids, user:ft_users(name, email, phone), coupons:ft_request_coupons(uses, coupon:ft_coupons(code))'
+        'id, activity_id, date, party_size, status, created_at, part_ids, options, user:ft_users(name, email, phone), coupons:ft_request_coupons(uses, coupon:ft_coupons(code))'
       )
       .gte('date', today),
     supabaseAdmin
@@ -47,7 +48,7 @@ export async function GET(req: NextRequest) {
   const keys = new Set<string>()
   const details = new Map<
     string,
-    { userName: string | null; userEmail: string | null; userPhone: string | null; partySize: number; couponCodes: string[]; createdAt: string; status: string; parts: string[] }[]
+    { userName: string | null; userEmail: string | null; userPhone: string | null; partySize: number; couponCodes: string[]; createdAt: string; status: string; parts: string[]; optionLines: string[] }[]
   >()
   for (const r of requests ?? []) {
     if (r.status === 'cancelled') continue
@@ -73,6 +74,7 @@ export async function GET(req: NextRequest) {
       status: r.status,
       // 訓練会: 参加する部の名前
       parts: partNames(sessionByDate.get(r.date), r.part_ids as string[] | null),
+      optionLines: optionLines(r.options as CharterOptions | null),
     })
     details.set(key, list)
   }
