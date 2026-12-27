@@ -26,6 +26,7 @@ interface Issuer {
   tel?: string
   email?: string
   person?: string
+  invoiceNo?: string // 適格請求書発行事業者の登録番号（領収書にだけ載せる）
 }
 interface Bank {
   bank: string
@@ -258,6 +259,7 @@ export default function BillingDocPage() {
               <p>{issuer.tel}</p>
               <p>{issuer.email}</p>
               <p>{issuer.person}</p>
+              {!isInvoice && issuer.invoiceNo && <p>登録番号：{issuer.invoiceNo}</p>}
               {/* eslint-disable-next-line @next/next/no-img-element */}
               {seal && <img src={seal} alt="社印" className="absolute right-0 top-0 w-[70px] h-[70px] opacity-90" />}
             </div>
